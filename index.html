@@ -21,6 +21,7 @@
       <div class="kopfzeile">
         <h1>Songbook</h1>
         <span id="anzahl" class="leise" aria-live="polite">lädt …</span>
+        <button id="neu-knopf" type="button" class="knopf" disabled>+ Neu</button>
       </div>
       <input id="suche" type="search" placeholder="Titel, Interpret, Komponist" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Songs suchen">
       <div class="filter">
@@ -47,9 +48,26 @@
           <button id="kleiner" type="button" class="knopf" aria-label="Verkleinern">−</button>
           <button id="groesser" type="button" class="knopf" aria-label="Vergrößern">+</button>
           <button id="einpassen" type="button" class="knopf">Ganze Seite</button>
+          <button id="dazu" type="button" class="knopf">+ Material</button>
         </div>
       </header>
       <nav id="materialien" aria-label="Materialien"></nav>
+      <div id="spielleiste">
+        <div id="transponieren" class="gruppe" hidden>
+          <button id="tiefer" type="button" class="knopf" aria-label="Halbton tiefer">−</button>
+          <span id="halbtoene" aria-live="polite">0</span>
+          <button id="hoeher" type="button" class="knopf" aria-label="Halbton höher">+</button>
+          <strong id="tonart"></strong>
+          <button id="original" type="button" class="knopf">Original</button>
+          <button id="hb" type="button" class="knopf nur-text" aria-pressed="false">H/B</button>
+          <button id="vorzeichen" type="button" class="knopf nur-text">♯♭ Auto</button>
+        </div>
+        <div class="gruppe">
+          <button id="rollen" type="button" class="knopf">▶ Mitrollen</button>
+          <input id="tempo" type="range" min="5" max="120" step="1" aria-label="Tempo beim Mitrollen">
+          <button id="bearbeiten" type="button" class="knopf" hidden>Bearbeiten</button>
+        </div>
+      </div>
       <div id="blatt" tabindex="-1"></div>
     </div>
   </main>
@@ -61,6 +79,40 @@
     <button id="interpret-schliessen" type="button" class="knopf">Fertig</button>
   </div>
   <div id="interpret-liste" class="vliste"></div>
+</dialog>
+
+<dialog id="neu" aria-labelledby="neu-titelzeile">
+  <div class="dialogkopf">
+    <h3 id="neu-titelzeile">Neu hinzufügen</h3>
+    <button id="neu-schliessen" type="button" class="knopf">Abbrechen</button>
+    <button id="neu-speichern" type="button" class="knopf haupt">Speichern</button>
+  </div>
+  <div class="neu-inhalt">
+    <div class="paar">
+      <label>Titel <input id="neu-titel" type="text" autocomplete="off"></label>
+      <label>Interpret <input id="neu-interpret" type="text" autocomplete="off"></label>
+    </div>
+    <div class="wahl" role="group" aria-label="Art">
+      <button id="neu-art-text" type="button" class="knopf">Text &amp; Akkorde</button>
+      <button id="neu-art-datei" type="button" class="knopf">PDF, Foto, Noten …</button>
+    </div>
+    <div id="neu-text-teil">
+      <p class="leise"><a id="neu-suche-link" target="_blank" rel="noopener noreferrer" href="https://www.ultimate-guitar.com/">Bei Ultimate Guitar suchen ↗</a>
+        — Text mit den Akkorden darüber kopieren und hier einfügen oder selbst tippen.</p>
+      <textarea id="neu-text" spellcheck="false" autocorrect="off" autocapitalize="off"
+        placeholder="[Verse]&#10;C          G&#10;Akkorde über den Text&#10;&#10;oder ChordPro: [C]Akkorde in [G]Klammern"></textarea>
+      <p class="leise" id="neu-befund"></p>
+      <div id="neu-vorschau"></div>
+    </div>
+    <div id="neu-datei-teil" hidden>
+      <label>Datei <input id="neu-datei" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.mxl,.musicxml,.xml,.mp3,.m4a,.wav,application/pdf,image/*"></label>
+      <label>Instrument <select id="neu-instrument">
+        <option>Klavier</option><option>Gesang &amp; Klavier</option><option>Leadsheet</option><option>Akkorde</option>
+        <option>Gitarre</option><option>Gesang</option><option>Partitur</option><option>Trompete in B</option><option>Sonstiges</option>
+      </select></label>
+    </div>
+    <div id="neu-status" class="status" hidden></div>
+  </div>
 </dialog>
 
 <script src="konfig.js"></script>

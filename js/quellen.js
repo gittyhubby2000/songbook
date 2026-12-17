@@ -1,6 +1,8 @@
 // Woher die Daten kommen: vom lokalen Server (Werkzeuge/app_server.py) oder direkt aus Google Drive.
 // Beide Quellen bieten: katalog() -> {daten, hinweis}, datei(pfad) -> ArrayBuffer.
 
+import { ordnerTeile } from './ablage.js';
+
 export class AnmeldungNoetig extends Error {
   constructor() { super('Bitte bei Google anmelden.'); this.name = 'AnmeldungNoetig'; }
 }
@@ -23,13 +25,33 @@ export class LokalQuelle {
   async katalog() {
     return { daten: JSON.parse(new TextDecoder().decode(await this.datei(KATALOG))), hinweis: '' };
   }
+
+  // Dateien aus Songs/, auch solche, die katalog_bauen.py noch nicht aufgenommen hat
+  async eigene() {
+    const antwort = await this.holen(this.basis + 'eigene.json');
+    return antwort.ok ? antwort.json() : [];
+  }
+
+  async speichern({ interpret, titel, name, inhalt, pfad }) {
+    const ziel = pfad || [...ordnerTeile(interpret, titel), name].join('/');
+    const antwort = await this.holen(this.basis + ziel.split('/').map(encodeURIComponent).join('/'), {
+      method: pfad ? 'PUT' : 'POST', headers: { 'X-Songbook': '1' }, body: inhalt,
+    });
+    if (!antwort.ok) throw new Error(antwort.status === 409 ? 'Diese Datei gibt es schon.' : `Speichern fehlgeschlagen (${antwort.status}).`);
+    const { datei } = await antwort.json();
+    return { interpret, titel, datei };
+  }
 }
 
 // ---------- Google Drive ----------
 
 const API = 'https://www.googleapis.com/drive/v3/files';
-const RECHT = 'https://www.googleapis.com/auth/drive.readonly';
+// lesen: alles; schreiben: nur Dateien, die die App selbst angelegt hat
+const RECHT = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
+const HOCHLADEN = 'https://www.googleapis.com/upload/drive/v3/files';
+const EIGENE = 'songbook-eigene';
 const ORDNER = 'application/vnd.google-apps.folder';
+const kurz = s => { while (new TextEncoder().encode(s).length > 110) s = s.slice(0, -1); return s; };   // Grenze für appProperties
 const TOKEN = 'songbook-token', STAND = 'songbook-oauth';
 
 const zitat = s => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
@@ -67,7 +89,7 @@ export class DriveQuelle {
     const gueltig = gemerkt && p.get('state') === gemerkt.state;
     if (gueltig && p.has('access_token')) {
       const bis = Date.now() + (Number(p.get('expires_in') || 3600) - 60) * 1000;
-      this.speicher.setItem(TOKEN, JSON.stringify({ token: p.get('access_token'), bis }));
+      this.speicher.setItem(TOKEN, JSON.stringify({ token: p.get('access_token'), bis, rechte: p.get('scope') || '' }));
     }
     verlauf.replaceState(null, '', ort.pathname + ort.search + (gueltig ? gemerkt.hash : ''));
     return true;
@@ -78,10 +100,14 @@ export class DriveQuelle {
     return t && t.bis > Date.now() ? t.token : null;
   }
 
-  async api(url) {
+  darfSchreiben() {
+    return !!this.token() && /auth\/drive(\.file)?(\s|$)/.test(JSON.parse(this.speicher.getItem(TOKEN)).rechte || '');
+  }
+
+  async api(url, { headers = {}, ...rest } = {}) {
     const token = this.token();
     if (!token) throw new AnmeldungNoetig();
-    const antwort = await this.holen(url, { headers: { Authorization: 'Bearer ' + token } });
+    const antwort = await this.holen(url, { ...rest, headers: { ...headers, Authorization: 'Bearer ' + token } });
     if (antwort.status === 401) {
       this.speicher.removeItem(TOKEN);
       throw new AnmeldungNoetig();
@@ -141,8 +167,8 @@ export class DriveQuelle {
     return treffer ? treffer.arrayBuffer() : null;
   }
 
-  async ausDrive(pfad) {
-    const datei = await this.finde(await this.wurzel(), pfad);
+  async ausDrive(pfad, driveId) {
+    const datei = driveId ? { id: driveId } : await this.finde(await this.wurzel(), pfad);
     if (!datei) throw new Error('In Google Drive nicht gefunden: ' + pfad);
     const bytes = await (await this.api(`${API}/${encodeURIComponent(datei.id)}?alt=media`)).arrayBuffer();
     if (this.cache) {
@@ -153,10 +179,10 @@ export class DriveQuelle {
   }
 
   // Auszüge ändern sich nicht -> erst Zwischenspeicher. Eigene Materialien und Katalog -> erst Drive.
-  async datei(pfad) {
+  async datei(pfad, driveId) {
     if (pfad.startsWith('Auszuege/')) return (await this.ausCache(pfad)) || this.ausDrive(pfad);
     try {
-      return await this.ausDrive(pfad);
+      return await this.ausDrive(pfad, driveId);
     } catch (fehler) {
       const alt = await this.ausCache(pfad);
       if (alt) return alt;
@@ -174,5 +200,64 @@ export class DriveQuelle {
       hinweis = fehler instanceof AnmeldungNoetig ? 'Nicht angemeldet: gespeicherter Stand.' : 'Offline: gespeicherter Stand.';
     }
     return { daten: JSON.parse(new TextDecoder().decode(bytes)), hinweis };
+  }
+
+  // Von der App angelegte Materialien (an appProperties erkennbar); offline der zuletzt gesehene Stand
+  async eigene() {
+    try {
+      const p = new URLSearchParams({
+        q: "appProperties has { key='songbook' and value='material' } and trashed=false",
+        fields: 'files(id,name,appProperties)', pageSize: '1000',
+      });
+      const d = await (await this.api(API + '?' + p)).json();
+      const liste = d.files.map(f => ({ driveId: f.id, name: f.name, titel: f.appProperties.titel,
+        interpret: f.appProperties.interpret || '', instrument: f.appProperties.instrument || '' }));
+      const frisch = JSON.parse(this.speicher.getItem(EIGENE) || '[]')
+        .filter(e => e.neuBis > Date.now() && !liste.some(x => x.driveId === e.driveId));
+      liste.push(...frisch);
+      this.speicher.setItem(EIGENE, JSON.stringify(liste));
+      return liste;
+    } catch (fehler) {
+      return JSON.parse(this.speicher.getItem(EIGENE) || '[]');
+    }
+  }
+
+  async ordner(eltern, name) {
+    const vorhanden = (await this.liste(eltern)).get(name.normalize('NFC'));
+    if (vorhanden) return vorhanden.id;
+    const neu = await (await this.api(API + '?fields=id', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, mimeType: ORDNER, parents: [eltern] }),
+    })).json();
+    this.ordnerListen.delete(eltern);
+    return neu.id;
+  }
+
+  // Neue Datei anlegen (ohne driveId) oder eine von der App angelegte überschreiben
+  async speichern({ interpret, titel, instrument, name, inhalt, typ, driveId }) {
+    if (!this.darfSchreiben()) throw new AnmeldungNoetig();
+    if (driveId) {
+      await this.api(`${HOCHLADEN}/${encodeURIComponent(driveId)}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': typ }, body: inhalt });
+      return { interpret, titel, instrument, name, driveId };
+    }
+    let eltern = await this.wurzel();
+    const teile = ordnerTeile(interpret, titel);
+    for (const teil of teile) eltern = await this.ordner(eltern, teil);
+    if ((await this.liste(eltern)).has(name.normalize('NFC'))) throw new Error('Diese Datei gibt es schon.');
+    const meta = { name, parents: [eltern],
+      appProperties: { songbook: 'material', titel: kurz(titel), interpret: kurz(interpret), instrument: kurz(instrument || '') } };
+    const grenze = 'songbook-' + Date.now().toString(36);
+    const body = new Blob([
+      `--${grenze}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
+      `--${grenze}\r\nContent-Type: ${typ}\r\n\r\n`, inhalt, `\r\n--${grenze}--`,
+    ]);
+    const neu = await (await this.api(HOCHLADEN + '?uploadType=multipart&fields=id', {
+      method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + grenze }, body,
+    })).json();
+    this.ordnerListen.delete(eltern);
+    const eintrag = { interpret, titel, instrument, name, driveId: neu.id, neuBis: Date.now() + 10 * 60 * 1000 };
+    // die Suche von Drive kennt neue Dateien manchmal erst etwas später
+    this.speicher.setItem(EIGENE, JSON.stringify([...JSON.parse(this.speicher.getItem(EIGENE) || '[]'), eintrag]));
+    return eintrag;
   }
 }

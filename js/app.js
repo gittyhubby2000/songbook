@@ -1,12 +1,16 @@
 import { baueIndex, filtere, norm, passtInstrument, OHNE_INTERPRET } from './suche.js';
 import { LokalQuelle, DriveQuelle, AnmeldungNoetig } from './quellen.js';
 import { VirtuelleListe, zeilenText } from './vliste.js';
-import { zeige } from './anzeige.js';
+import { zeige, liedElement } from './anzeige.js';
+import { Rollen } from './rollen.js';
+import { fuegeEin } from './ablage.js';
+import { neuDialog } from './neu.js';
+import { tonartName } from './akkorde.js';
 
 const $ = id => document.getElementById(id);
 const app = $('app'), blatt = $('blatt'), suche = $('suche'), instrument = $('instrument');
 
-let quelle, index;
+let quelle, index, katalog;
 let interpret = '';
 let treffer = [];
 let offen = null;          // { song, nr }
@@ -110,6 +114,7 @@ function ausAdresse() {
 
 function schliesse() {
   lauf++;
+  rollen.stopp();
   anzeige?.ende();
   anzeige = null;
   offen = null;
@@ -128,6 +133,7 @@ async function zeigeSong(song, nr) {
   const lebt = () => meinLauf === lauf;
   anzeige?.ende();
   anzeige = null;
+  rollen.stopp();
 
   app.classList.add('zeigt-song');
   $('leer').hidden = true;
@@ -160,10 +166,15 @@ async function zeigeSong(song, nr) {
   $('einpassen').textContent = 'Ganze Seite';
   $('einpassen').hidden = !['pdf', 'bild'].includes(material.art);
   wachHalten(true);
+  $('transponieren').hidden = true;
+  $('bearbeiten').hidden = !(material.art === 'akkorde-text' && (quelle.name === 'lokal' || material.bearbeitbar));
+  rollen.tempo = $('tempo').valueAsNumber = spiel.songs[material.datei]?.tempo || spiel.tempo || 25;
   try {
-    const a = await zeige(blatt, material, quelle, lebt);
-    if (lebt()) anzeige = a;
-    else a?.ende();
+    const a = await zeige(blatt, material, quelle, lebt, spielOptionen(material));
+    if (lebt()) {
+      anzeige = a;
+      spielleiste();
+    } else a?.ende();
   } catch (fehler) {
     if (!lebt()) return;
     console.error(fehler);
@@ -179,6 +190,91 @@ function meldung(text) {
   d.textContent = text;
   return d;
 }
+
+// ---------- Transponieren und Mitrollen ----------
+const spiel = { deutsch: false, vorzeichen: 'auto', tempo: 25, songs: {}, ...JSON.parse(localStorage.getItem('songbook-spiel') || '{}') };
+const merke = () => localStorage.setItem('songbook-spiel', JSON.stringify(spiel));
+const aktuell = () => offen && offen.song.materialien[offen.nr];
+const spielOptionen = m => ({ halbtoene: spiel.songs[m.datei]?.halbtoene || 0, vorzeichen: spiel.vorzeichen, deutsch: spiel.deutsch });
+const VORZEICHEN = { auto: '♯♭ Auto', kreuz: '♯', be: '♭' };
+
+function spielleiste() {
+  const art = anzeige?.transponierbar;
+  $('transponieren').hidden = !art;
+  if (!art) return;
+  const o = spielOptionen(aktuell());
+  $('halbtoene').textContent = o.halbtoene > 0 ? `+${o.halbtoene}` : o.halbtoene;
+  const t = anzeige.tonart;
+  $('tonart').textContent = t ? (t.geschaetzt ? '≈ ' : '') + tonartName(t, o.halbtoene, o) : '';
+  for (const k of document.querySelectorAll('#transponieren .nur-text')) k.hidden = art !== 'text';
+  $('hb').classList.toggle('aktiv', spiel.deutsch);
+  $('hb').setAttribute('aria-pressed', spiel.deutsch);
+  $('vorzeichen').textContent = VORZEICHEN[spiel.vorzeichen];
+}
+
+function transponiere(aendern) {
+  const m = aktuell();
+  if (!m || !anzeige?.transponierbar) return;
+  aendern((spiel.songs[m.datei] ||= {}));
+  merke();
+  anzeige.setze(spielOptionen(m));
+  spielleiste();
+}
+const schritt = d => s => { s.halbtoene = ((s.halbtoene || 0) + d) % 12; };
+$('tiefer').addEventListener('click', () => transponiere(schritt(-1)));
+$('hoeher').addEventListener('click', () => transponiere(schritt(1)));
+$('original').addEventListener('click', () => transponiere(s => { s.halbtoene = 0; spiel.vorzeichen = 'auto'; }));
+$('hb').addEventListener('click', () => transponiere(() => { spiel.deutsch = !spiel.deutsch; }));
+$('vorzeichen').addEventListener('click', () => transponiere(() => {
+  spiel.vorzeichen = { auto: 'kreuz', kreuz: 'be', be: 'auto' }[spiel.vorzeichen];
+}));
+
+const rollen = new Rollen(blatt, laeuft => {
+  $('rollen').textContent = laeuft ? '❚❚ Anhalten' : '▶ Mitrollen';
+  $('rollen').classList.toggle('aktiv', laeuft);
+});
+$('rollen').addEventListener('click', () => rollen.um());
+$('tempo').addEventListener('input', () => {
+  rollen.tempo = spiel.tempo = $('tempo').valueAsNumber;
+  const m = aktuell();
+  if (m) (spiel.songs[m.datei] ||= {}).tempo = rollen.tempo;
+  merke();
+});
+
+// ---------- Hinzufügen und Bearbeiten ----------
+function neuerIndex() {
+  index = baueIndex(katalog);
+  instrument.length = 1;
+  instrument.querySelectorAll('optgroup').forEach(g => g.remove());
+  fuelleInstrumente();
+}
+
+const neu = neuDialog({
+  quelle: () => quelle,
+  vorschau: liedElement,
+  anmeldeKnopf: () => anmeldeKnopf(),
+  songZu: id => index.nachId.get(id),
+  // nach dem Speichern: in die Liste aufnehmen und gleich anzeigen
+  fertig(eintrag, bearbeitet) {
+    const gewaehlt = instrument.value;
+    if (!bearbeitet) {
+      fuegeEin(katalog, [eintrag]);
+      neuerIndex();
+      instrument.value = gewaehlt;
+      filtern(false);
+    }
+    const ende = '/' + (bearbeitet ? bearbeitet.datei : eintrag.name || eintrag.datei);
+    const passt = m => (eintrag.driveId ? m.driveId === eintrag.driveId : ('/' + m.datei).endsWith(ende));
+    const song = katalog.songs.find(s => s.materialien.some(passt));
+    if (!song) return;
+    const nr = song.materialien.findIndex(passt);
+    history.pushState({ ausListe: true }, '', adresse(song.id, nr));
+    ausAdresse();
+  },
+});
+$('neu-knopf').addEventListener('click', () => neu.neu());
+$('dazu').addEventListener('click', () => offen && neu.neu(offen.song));
+$('bearbeiten').addEventListener('click', () => offen && neu.bearbeite(offen.song, aktuell()));
 
 $('zurueck').addEventListener('click', () => {
   if (history.state?.ausListe) history.back();
@@ -217,7 +313,7 @@ function blaettern(richtung) {
 }
 
 document.addEventListener('keydown', e => {
-  if (!index || dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!index || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   const imFeld = e.target.matches('input, select, textarea');
   if (e.target === suche) {
     if (e.key === 'Enter' && treffer.length) {
@@ -237,6 +333,9 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     app.classList.remove('ohne-liste');
     suche.focus();
+  } else if (offen && e.key === ' ' && !e.target.matches('button')) {
+    e.preventDefault();
+    rollen.um();
   } else if (offen && ['PageDown', 'ArrowRight'].includes(e.key)) {
     e.preventDefault();
     blaettern(1);
@@ -323,7 +422,8 @@ async function start() {
   try {
     quelle = await waehleQuelle();
     const { daten, hinweis } = await quelle.katalog();
-    index = baueIndex(daten);
+    katalog = fuegeEin(daten, await quelle.eigene());
+    index = baueIndex(katalog);
     fuelleInstrumente();
     const f = JSON.parse(sessionStorage.getItem('songbook-filter') || 'null');
     if (f) {
@@ -334,6 +434,8 @@ async function start() {
     filtern();
     status(hinweis, { knopf: hinweis && !quelle.token?.() ? anmeldeKnopf() : null });
     ausAdresse();
+    $('neu-knopf').disabled = false;
+    neu.wiederaufnehmen();
     navigator.storage?.persist?.();
   } catch (fehler) {
     console.error(fehler);

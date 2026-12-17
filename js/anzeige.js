@@ -1,5 +1,6 @@
-// Ein Material in der Blattfläche anzeigen: PDF, Bild, MusicXML, Text, Audio.
-// zeige() liefert { art, zoom(), einpassen(), neu(), ende() }.
+// Ein Material in der Blattfläche anzeigen: PDF, Bild, MusicXML, Text mit Akkorden, Audio.
+// zeige() liefert { art, zoom(), einpassen(), neu(), ende(), transponierbar, tonart, setze(optionen) }.
+import { leseChordPro, transponiere, tonart, akkordeIn, istDeutsch, istAkkord } from './akkorde.js';
 
 const WORKER = 'lib/pdf.worker.min.js';
 const MAX_PIXEL = 12e6;              // iPad: sehr große Zeichenflächen bleiben sonst leer
@@ -145,7 +146,56 @@ function musicXmlText(bytes) {
   return new TextDecoder(kodierung).decode(b);
 }
 
-async function musicxml(blatt, bytes, zustand, lebt) {
+// Text mit Akkorden: jedes Stück ist eine kleine Spalte aus Akkord und Text darunter
+export function liedElement(dokument, optionen = {}) {
+  const deutscheEingabe = istDeutsch(akkordeIn(dokument));
+  const t = tonart(dokument);
+  const lied = el('div', 'lied');
+  for (const z of dokument.zeilen) {
+    if (z.art === 'kopf') { lied.append(el('div', 'abschnitt', z.text)); continue; }
+    if (z.art === 'leer') { lied.append(el('div', 'leerzeile')); continue; }
+    const zeile = el('div', 'zeile-lied' + (z.mitAkkord ? '' : ' ohne-akkorde') + (z.mitText ? '' : ' nur-akkorde'));
+    for (const s of z.stuecke) {
+      // am ersten Wort trennen, damit lange Zeilen umbrechen können
+      const [erstes, ...rest] = s.text.match(/\s*\S+\s*/g) || [s.text];
+      const stueck = el('span', 'stueck');
+      if (z.mitAkkord) {
+        const bekannt = istAkkord(s.akkord);
+        stueck.append(el('span', bekannt ? 'ak' : 'ak notiz',
+          bekannt ? transponiere(s.akkord, { ...optionen, deutscheEingabe, tonart: t }) : s.akkord.replace(/^\*/, '')));
+      }
+      if (z.mitText) stueck.append(el('span', 'tx', erstes || ''));
+      zeile.append(stueck);
+      for (const wort of rest) {
+        const w = el('span', 'stueck');
+        if (z.mitAkkord) w.append(el('span', 'ak'));
+        w.append(el('span', 'tx', wort));
+        zeile.append(w);
+      }
+    }
+    lied.append(zeile);
+  }
+  return lied;
+}
+
+function akkordtext(blatt, bytes, zustand, spiel) {
+  const dokument = leseChordPro(new TextDecoder().decode(bytes));
+  const male = () => {
+    const lied = liedElement(dokument, spiel);
+    lied.style.fontSize = 18 * zustand.zoom + 'px';
+    blatt.replaceChildren(lied);
+  };
+  male();
+  return {
+    neu() { blatt.firstChild.style.fontSize = 18 * zustand.zoom + 'px'; },
+    ende() {},
+    transponierbar: akkordeIn(dokument).length ? 'text' : null,
+    tonart: tonart(dokument),
+    setze(optionen) { spiel = optionen; const oben = blatt.scrollTop; male(); blatt.scrollTop = oben; },
+  };
+}
+
+async function musicxml(blatt, bytes, zustand, lebt, spiel) {
   const lib = await ladeOsmd();
   if (!lebt()) return null;
   const rahmen = el('div', 'noten');
@@ -153,31 +203,41 @@ async function musicxml(blatt, bytes, zustand, lebt) {
   const anzeigeBreite = () => Math.max(280, Math.min(innen(blatt).breite, 1100));
   rahmen.style.width = anzeigeBreite() + 'px';
   const osmd = new lib.OpenSheetMusicDisplay(rahmen, { autoResize: false, backend: 'svg', drawTitle: true, drawPartNames: true });
+  osmd.TransposeCalculator = new lib.TransposeCalculator();
   await osmd.load(musicXmlText(bytes));
   if (!lebt()) return null;
+  let halbtoene = spiel.halbtoene || 0;
   const anordnen = () => {
     rahmen.style.width = anzeigeBreite() + 'px';
     // auf schmalen Bildschirmen etwas kleiner setzen, damit genug Takte in eine Zeile passen
     osmd.zoom = zustand.zoom * Math.min(1, Math.max(0.6, anzeigeBreite() / 900));
+    if (osmd.Sheet.Transpose !== halbtoene) {
+      osmd.Sheet.Transpose = halbtoene;
+      osmd.updateGraphic();
+    }
     osmd.render();
   };
   anordnen();
-  return { neu: anordnen, ende: () => osmd.clear() };
+  return {
+    neu: anordnen, ende: () => osmd.clear(), transponierbar: 'noten', tonart: null,
+    setze(optionen) { halbtoene = optionen.halbtoene || 0; anordnen(); },
+  };
 }
 
 const BILD_TYPEN = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic' };
 const AUDIO_TYPEN = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' };
 
-export async function zeige(blatt, material, quelle, lebt) {
+export async function zeige(blatt, material, quelle, lebt, spiel = {}) {
   const zustand = { zoom: 1, ganz: false };
   const endung = material.datei.split('.').pop().toLowerCase();
-  const bytes = await quelle.datei(material.datei);
+  const bytes = await quelle.datei(material.datei, material.driveId);
   if (!lebt()) return null;
   let a;
   if (material.art === 'pdf') a = await pdf(blatt, bytes, zustand, lebt);
   else if (material.art === 'bild') a = await bild(blatt, bytes, BILD_TYPEN[endung] || '', zustand, lebt);
-  else if (material.art === 'musicxml') a = await musicxml(blatt, bytes, zustand, lebt);
-  else if (material.art === 'akkorde-text' || material.art === 'text' || material.art === 'chart') {
+  else if (material.art === 'musicxml') a = await musicxml(blatt, bytes, zustand, lebt, spiel);
+  else if (material.art === 'akkorde-text') a = akkordtext(blatt, bytes, zustand, spiel);
+  else if (material.art === 'text' || material.art === 'chart') {
     const pre = el('pre', 'text', new TextDecoder().decode(bytes));
     blatt.replaceChildren(pre);
     a = { neu: () => { pre.style.fontSize = 15 * zustand.zoom + 'px'; }, ende() {} };
@@ -202,6 +262,9 @@ export async function zeige(blatt, material, quelle, lebt) {
   if (!a) return null;
   return {
     art: material.art,
+    transponierbar: a.transponierbar || null,
+    tonart: a.tonart || null,
+    setze: optionen => a.setze?.(optionen),
     zoom(faktor) {
       zustand.zoom = Math.min(3, Math.max(0.5, zustand.zoom * faktor));
       a.neu();
