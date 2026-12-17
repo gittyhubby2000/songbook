@@ -8,6 +8,8 @@ export class AnmeldungNoetig extends Error {
 }
 
 const KATALOG = 'Katalog/katalog.json';
+// Links zu YouTube/Spotify je Song; die einzige Datei unter Katalog/, die die App schreibt
+const MEDIEN = 'Katalog/medien.json';
 
 export class LokalQuelle {
   name = 'lokal';
@@ -24,6 +26,18 @@ export class LokalQuelle {
 
   async katalog() {
     return { daten: JSON.parse(new TextDecoder().decode(await this.datei(KATALOG))), hinweis: '' };
+  }
+
+  async medien() {
+    const antwort = await this.holen(this.basis + MEDIEN);
+    return antwort.ok ? antwort.json() : {};
+  }
+
+  async speichereMedien(schluessel, eintrag) {
+    const alle = { ...await this.medien(), [schluessel]: eintrag };
+    const antwort = await this.holen(this.basis + MEDIEN, { method: 'PUT', headers: { 'X-Songbook': '1' }, body: JSON.stringify(alle, null, 1) });
+    if (!antwort.ok) throw new Error(`Speichern fehlgeschlagen (${antwort.status}).`);
+    return 'datei';
   }
 
   // Dateien aus Songs/, auch solche, die katalog_bauen.py noch nicht aufgenommen hat
@@ -50,6 +64,7 @@ const API = 'https://www.googleapis.com/drive/v3/files';
 const RECHT = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 const HOCHLADEN = 'https://www.googleapis.com/upload/drive/v3/files';
 const EIGENE = 'songbook-eigene';
+const MEDIEN_STAND = 'songbook-medien', MEDIEN_OFFEN = 'songbook-medien-offen';
 const ORDNER = 'application/vnd.google-apps.folder';
 const kurz = s => { while (new TextEncoder().encode(s).length > 110) s = s.slice(0, -1); return s; };   // Grenze für appProperties
 const TOKEN = 'songbook-token', STAND = 'songbook-oauth';
@@ -222,6 +237,66 @@ export class DriveQuelle {
     }
   }
 
+  lies(schluessel) {
+    return JSON.parse(this.speicher.getItem(schluessel) || '{}');
+  }
+
+  async medienDatei() {
+    const p = new URLSearchParams({ q: "appProperties has { key='songbook' and value='medien' } and trashed=false", fields: 'files(id)' });
+    return (await (await this.api(API + '?' + p)).json()).files[0]?.id;
+  }
+
+  // Stand aus Drive, darüber die noch nicht hochgeladenen Änderungen dieses Geräts
+  async medien() {
+    try {
+      const id = await this.medienDatei();
+      const fern = id ? await (await this.api(`${API}/${encodeURIComponent(id)}?alt=media`)).json() : {};
+      const offen = this.lies(MEDIEN_OFFEN);
+      this.speicher.setItem(MEDIEN_STAND, JSON.stringify({ ...fern, ...offen }));
+      if (Object.keys(offen).length && this.darfSchreiben()) await this.ladeMedienHoch();
+    } catch (fehler) {
+      console.warn('Links: gespeicherter Stand', fehler.message);
+    }
+    return this.lies(MEDIEN_STAND);
+  }
+
+  async speichereMedien(schluessel, eintrag) {
+    for (const ablage of [MEDIEN_STAND, MEDIEN_OFFEN]) {
+      this.speicher.setItem(ablage, JSON.stringify({ ...this.lies(ablage), [schluessel]: eintrag }));
+    }
+    if (!this.darfSchreiben()) return 'geraet';
+    await this.ladeMedienHoch();
+    return 'drive';
+  }
+
+  // erst neu lesen, damit Änderungen vom anderen Gerät erhalten bleiben
+  async ladeMedienHoch() {
+    const id = await this.medienDatei();
+    const fern = id ? await (await this.api(`${API}/${encodeURIComponent(id)}?alt=media`)).json() : {};
+    const offen = this.lies(MEDIEN_OFFEN);
+    const inhalt = JSON.stringify({ ...fern, ...offen }, null, 1);
+    const typ = 'application/json';
+    if (id) {
+      await this.api(`${HOCHLADEN}/${encodeURIComponent(id)}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': typ }, body: inhalt });
+    } else {
+      const katalog = (await this.finde(await this.wurzel(), 'Katalog')).id;
+      await this.hochladen({ name: 'medien.json', parents: [katalog], appProperties: { songbook: 'medien' } }, inhalt, typ);
+    }
+    this.speicher.removeItem(MEDIEN_OFFEN);
+    this.speicher.setItem(MEDIEN_STAND, inhalt);
+  }
+
+  async hochladen(meta, inhalt, typ) {
+    const grenze = 'songbook-' + Date.now().toString(36);
+    const body = new Blob([
+      `--${grenze}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
+      `--${grenze}\r\nContent-Type: ${typ}\r\n\r\n`, inhalt, `\r\n--${grenze}--`,
+    ]);
+    return (await this.api(HOCHLADEN + '?uploadType=multipart&fields=id', {
+      method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + grenze }, body,
+    })).json();
+  }
+
   async ordner(eltern, name) {
     const vorhanden = (await this.liste(eltern)).get(name.normalize('NFC'));
     if (vorhanden) return vorhanden.id;
@@ -246,14 +321,7 @@ export class DriveQuelle {
     if ((await this.liste(eltern)).has(name.normalize('NFC'))) throw new Error('Diese Datei gibt es schon.');
     const meta = { name, parents: [eltern],
       appProperties: { songbook: 'material', titel: kurz(titel), interpret: kurz(interpret), instrument: kurz(instrument || '') } };
-    const grenze = 'songbook-' + Date.now().toString(36);
-    const body = new Blob([
-      `--${grenze}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
-      `--${grenze}\r\nContent-Type: ${typ}\r\n\r\n`, inhalt, `\r\n--${grenze}--`,
-    ]);
-    const neu = await (await this.api(HOCHLADEN + '?uploadType=multipart&fields=id', {
-      method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + grenze }, body,
-    })).json();
+    const neu = await this.hochladen(meta, inhalt, typ);
     this.ordnerListen.delete(eltern);
     const eintrag = { interpret, titel, instrument, name, driveId: neu.id, neuBis: Date.now() + 10 * 60 * 1000 };
     // die Suche von Drive kennt neue Dateien manchmal erst etwas später

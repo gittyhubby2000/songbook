@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com; frame-src https://www.youtube-nocookie.com https://open.spotify.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Songbook">
@@ -49,8 +49,11 @@
           <button id="groesser" type="button" class="knopf" aria-label="Vergrößern">+</button>
           <button id="einpassen" type="button" class="knopf">Ganze Seite</button>
           <button id="dazu" type="button" class="knopf">+ Material</button>
+          <button id="medien-knopf" type="button" class="knopf" aria-expanded="false" aria-controls="medien">♫ Anhören</button>
         </div>
       </header>
+      <div class="koerper">
+      <div class="haupt">
       <nav id="materialien" aria-label="Materialien"></nav>
       <div id="spielleiste">
         <div id="transponieren" class="gruppe" hidden>
@@ -69,6 +72,16 @@
         </div>
       </div>
       <div id="blatt" tabindex="-1"></div>
+      </div>
+      <aside id="medien" aria-label="Anhören" hidden>
+        <div class="medienkopf">
+          <strong>Anhören</strong>
+          <button id="medien-zu" type="button" class="knopf" aria-label="Leiste schließen">✕</button>
+        </div>
+        <div id="medien-hinweis" class="status" hidden></div>
+        <div id="medien-inhalt"></div>
+      </aside>
+      </div>
     </div>
   </main>
 </div>

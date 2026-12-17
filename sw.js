@@ -3,7 +3,7 @@
 const NAME = 'songbook-app-1';
 const DATEIEN = ['./', 'index.html', 'app.css', 'konfig.js', 'manifest.webmanifest', 'js/app.js', 'js/suche.js', 'js/vliste.js',
   'js/quellen.js', 'js/anzeige.js',
-  'js/akkorde.js', 'js/ablage.js', 'js/rollen.js', 'js/neu.js', 'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/osmd.min.js', 'icons/icon-192.png'];
+  'js/akkorde.js', 'js/ablage.js', 'js/rollen.js', 'js/neu.js', 'js/medien.js', 'js/leiste.js', 'lib/pdf.min.js', 'lib/pdf.worker.min.js', 'lib/osmd.min.js', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(NAME).then(c => c.addAll(DATEIEN)).then(() => self.skipWaiting()));

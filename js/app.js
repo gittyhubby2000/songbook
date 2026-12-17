@@ -5,6 +5,7 @@ import { zeige, liedElement } from './anzeige.js';
 import { Rollen } from './rollen.js';
 import { fuegeEin } from './ablage.js';
 import { neuDialog } from './neu.js';
+import { medienLeiste } from './leiste.js';
 import { tonartName } from './akkorde.js';
 
 const $ = id => document.getElementById(id);
@@ -115,6 +116,7 @@ function ausAdresse() {
 function schliesse() {
   lauf++;
   rollen.stopp();
+  medien.schliesse();
   anzeige?.ende();
   anzeige = null;
   offen = null;
@@ -139,6 +141,7 @@ async function zeigeSong(song, nr) {
   $('leer').hidden = true;
   $('mappe').hidden = false;
   $('titel').textContent = song.titel;
+  medien.zeige(song);
   $('von').textContent = [song.interpret, song.komponist && song.komponist !== song.interpret ? `Musik: ${song.komponist}` : '', song.tonart]
     .filter(Boolean).join(' · ');
   document.title = `${song.titel} – Songbook`;
@@ -273,6 +276,7 @@ const neu = neuDialog({
   },
 });
 $('neu-knopf').addEventListener('click', () => neu.neu());
+const medien = medienLeiste({ quelle: () => quelle, anmeldeKnopf: () => anmeldeKnopf() });
 $('dazu').addEventListener('click', () => offen && neu.neu(offen.song));
 $('bearbeiten').addEventListener('click', () => offen && neu.bearbeite(offen.song, aktuell()));
 
@@ -436,6 +440,7 @@ async function start() {
     ausAdresse();
     $('neu-knopf').disabled = false;
     neu.wiederaufnehmen();
+    await medien.lade();
     navigator.storage?.persist?.();
   } catch (fehler) {
     console.error(fehler);
