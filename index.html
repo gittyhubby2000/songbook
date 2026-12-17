@@ -65,9 +65,16 @@
           <button id="hb" type="button" class="knopf nur-text" aria-pressed="false">H/B</button>
           <button id="vorzeichen" type="button" class="knopf nur-text">♯♭ Auto</button>
         </div>
+        <div id="abspielen" class="gruppe" hidden>
+          <button id="spielen" type="button" class="knopf">▶ Abspielen</button>
+          <select id="klang" class="knopf" aria-label="Klang"></select>
+          <input id="bpm" type="range" min="40" max="220" step="1" aria-label="Tempo der Wiedergabe">
+          <span id="bpm-wert" class="leise"></span>
+        </div>
         <div class="gruppe">
           <button id="rollen" type="button" class="knopf">▶ Mitrollen</button>
           <input id="tempo" type="range" min="5" max="120" step="1" aria-label="Tempo beim Mitrollen">
+          <button id="exportieren" type="button" class="knopf" hidden>⤓ PDF</button>
           <button id="bearbeiten" type="button" class="knopf" hidden>Bearbeiten</button>
         </div>
       </div>
@@ -125,6 +132,21 @@
       </select></label>
     </div>
     <div id="neu-status" class="status" hidden></div>
+  </div>
+</dialog>
+
+<dialog id="export" aria-labelledby="export-titel">
+  <div class="dialogkopf">
+    <h3 id="export-titel">Als PDF exportieren</h3>
+    <button id="export-schliessen" type="button" class="knopf">Schließen</button>
+  </div>
+  <div class="neu-inhalt">
+    <div id="export-wahl" class="stapel">
+      <button id="export-dieser" type="button" class="knopf"></button>
+      <button id="export-alle" type="button" class="knopf"></button>
+    </div>
+    <p id="export-status" class="status" aria-live="polite"></p>
+    <button id="export-speichern" type="button" class="knopf haupt" hidden>PDF speichern</button>
   </div>
 </dialog>
 

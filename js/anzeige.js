@@ -2,6 +2,7 @@
 // zeige() liefert { art, zoom(), einpassen(), neu(), ende(), transponierbar, tonart, setze(optionen) }.
 import { leseChordPro, transponiere, tonart, akkordeIn, istDeutsch, istAkkord } from './akkorde.js';
 import { tabElement } from './tabulatur.js';
+import { lesePlan } from './noten.js';
 
 const WORKER = 'lib/pdf.worker.min.js';
 const MAX_PIXEL = 12e6;              // iPad: sehr große Zeichenflächen bleiben sonst leer
@@ -124,7 +125,7 @@ async function bild(blatt, bytes, typ, zustand, lebt) {
 }
 
 let osmdGeladen;
-function ladeOsmd() {
+export function ladeOsmd() {
   osmdGeladen ||= new Promise((fertig, fehler) => {
     const s = document.createElement('script');
     s.src = 'lib/osmd.min.js';
@@ -135,7 +136,7 @@ function ladeOsmd() {
   return osmdGeladen;
 }
 
-function musicXmlText(bytes) {
+export function musicXmlText(bytes) {
   const b = new Uint8Array(bytes);
   // .mxl ist ein Zip; OSMD erwartet dafür eine Byte-Zeichenkette
   if (b[0] === 0x50 && b[1] === 0x4b) {
@@ -223,13 +224,28 @@ async function musicxml(blatt, bytes, zustand, lebt, spiel) {
     osmd.render();
   };
   anordnen();
+  let zeigerNr = null;                  // Stelle des Zeigers beim Abspielen
+  const zeigerAus = () => { if (zeigerNr !== null) osmd.cursor.hide(); zeigerNr = null; };
   return {
-    neu: anordnen, ende: () => osmd.clear(), transponierbar: 'noten', tonart: null,
-    setze(optionen) { halbtoene = optionen.halbtoene || 0; anordnen(); },
+    neu() { zeigerAus(); anordnen(); }, ende: () => osmd.clear(), transponierbar: 'noten', tonart: null,
+    setze(optionen) { zeigerAus(); halbtoene = optionen.halbtoene || 0; anordnen(); },
+    plan: () => lesePlan(osmd, halbtoene),
+    zeigeSchritt(nr) {
+      const zeiger = osmd.cursor;
+      if (zeigerNr === null || nr < zeigerNr) {          // neu beginnen oder Wiederholung: zurück an den Anfang
+        zeiger.show();
+        zeiger.reset();
+        zeigerNr = 0;
+      }
+      while (zeigerNr < nr) { zeiger.next(); zeigerNr++; }
+      const marke = zeiger.cursorElement?.getBoundingClientRect(), sicht = blatt.getBoundingClientRect();
+      if (marke && (marke.top < sicht.top || marke.bottom > sicht.bottom - 20)) blatt.scrollTop += marke.top - sicht.top - sicht.height * 0.2;
+    },
+    zeigerAus,
   };
 }
 
-const BILD_TYPEN = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic' };
+export const BILD_TYPEN = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic' };
 const AUDIO_TYPEN = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' };
 
 export async function zeige(blatt, material, quelle, lebt, spiel = {}) {
@@ -270,6 +286,9 @@ export async function zeige(blatt, material, quelle, lebt, spiel = {}) {
     transponierbar: a.transponierbar || null,
     tonart: a.tonart || null,
     setze: optionen => a.setze?.(optionen),
+    plan: a.plan,
+    zeigeSchritt: a.zeigeSchritt,
+    zeigerAus: a.zeigerAus,
     zoom(faktor) {
       zustand.zoom = Math.min(3, Math.max(0.5, zustand.zoom * faktor));
       a.neu();

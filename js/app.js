@@ -6,6 +6,8 @@ import { Rollen } from './rollen.js';
 import { fuegeEin } from './ablage.js';
 import { neuDialog } from './neu.js';
 import { medienLeiste } from './leiste.js';
+import { Spieler, KLAENGE } from './klang.js';
+import { exportDialog, exportierbar } from './export.js';
 import { tonartName } from './akkorde.js';
 
 const $ = id => document.getElementById(id);
@@ -116,6 +118,7 @@ function ausAdresse() {
 function schliesse() {
   lauf++;
   rollen.stopp();
+  spieler.stopp();
   medien.schliesse();
   anzeige?.ende();
   anzeige = null;
@@ -136,6 +139,7 @@ async function zeigeSong(song, nr) {
   anzeige?.ende();
   anzeige = null;
   rollen.stopp();
+  spieler.stopp();
 
   app.classList.add('zeigt-song');
   $('leer').hidden = true;
@@ -170,6 +174,8 @@ async function zeigeSong(song, nr) {
   $('einpassen').hidden = !['pdf', 'bild'].includes(material.art);
   wachHalten(true);
   $('transponieren').hidden = true;
+  $('abspielen').hidden = true;
+  $('exportieren').hidden = !exportierbar(material);
   $('bearbeiten').hidden = !(material.art === 'akkorde-text' && (quelle.name === 'lokal' || material.bearbeitbar));
   rollen.tempo = $('tempo').valueAsNumber = spiel.songs[material.datei]?.tempo || spiel.tempo || 25;
   try {
@@ -177,6 +183,7 @@ async function zeigeSong(song, nr) {
     if (lebt()) {
       anzeige = a;
       spielleiste();
+      abspielLeiste();
     } else a?.ende();
   } catch (fehler) {
     if (!lebt()) return;
@@ -218,6 +225,7 @@ function spielleiste() {
 function transponiere(aendern) {
   const m = aktuell();
   if (!m || !anzeige?.transponierbar) return;
+  spieler.stopp();
   aendern((spiel.songs[m.datei] ||= {}));
   merke();
   anzeige.setze(spielOptionen(m));
@@ -244,6 +252,54 @@ $('tempo').addEventListener('input', () => {
   merke();
 });
 
+// ---------- Abspielen (MusicXML) ----------
+let plan = null;                 // Zeitplan des offenen Notenblatts
+const spieler = new Spieler({
+  schritt: nr => anzeige?.zeigeSchritt?.(nr),
+  ende: () => {
+    anzeige?.zeigerAus?.();
+    $('spielen').textContent = '▶ Abspielen';
+    $('spielen').classList.remove('aktiv');
+  },
+});
+for (const [wert, name] of Object.entries(KLAENGE)) $('klang').append(new Option(name, wert));
+const faktor = () => $('bpm').valueAsNumber / plan.bpm;
+const zeigeBpm = () => { $('bpm-wert').textContent = `♩ = ${$('bpm').value}`; };
+
+function abspielLeiste() {
+  $('abspielen').hidden = !anzeige?.plan;
+  if (!anzeige?.plan) return;
+  const eigen = spiel.songs[aktuell().datei];
+  plan = anzeige.plan();
+  $('klang').value = eigen?.klang || spiel.klang || 'klavier';
+  $('bpm').value = eigen?.bpm || Math.round(plan.bpm);
+  zeigeBpm();
+}
+$('spielen').addEventListener('click', () => {
+  if (spieler.laeuft) return spieler.stopp();
+  if (!anzeige?.plan) return;
+  rollen.stopp();
+  plan = anzeige.plan();
+  spieler.start(plan, { klang: $('klang').value, faktor: faktor() });
+  $('spielen').textContent = '■ Stopp';
+  $('spielen').classList.add('aktiv');
+});
+$('klang').addEventListener('change', () => {
+  spiel.klang = (spiel.songs[aktuell().datei] ||= {}).klang = $('klang').value;
+  merke();
+  spieler.klang = $('klang').value;
+});
+$('bpm').addEventListener('input', () => {
+  (spiel.songs[aktuell().datei] ||= {}).bpm = $('bpm').valueAsNumber;
+  merke();
+  zeigeBpm();
+  if (spieler.laeuft) spieler.tempo(faktor());
+});
+
+// ---------- Als PDF exportieren ----------
+const ausgabe = exportDialog();
+$('exportieren').addEventListener('click', () => offen && ausgabe.oeffne(offen.song, aktuell(), { quelle, optionen: spielOptionen }));
+
 // ---------- Hinzufügen und Bearbeiten ----------
 function neuerIndex() {
   index = baueIndex(katalog);
@@ -258,8 +314,7 @@ const neu = neuDialog({
   anmeldeKnopf: () => anmeldeKnopf(),
   songZu: id => index.nachId.get(id),
   // nach dem Speichern: in die Liste aufnehmen und gleich anzeigen
-  fertig(eintrag, bearbeitet, hinweis) {
-    status(hinweis);
+  fertig(eintrag, bearbeitet) {
     const gewaehlt = instrument.value;
     if (!bearbeitet) {
       fuegeEin(katalog, [eintrag]);
@@ -338,9 +393,10 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     app.classList.remove('ohne-liste');
     suche.focus();
-  } else if (offen && e.key === ' ' && !e.target.matches('button')) {
+  } else if (offen && e.key === ' ' && !e.target.matches('button, select')) {
     e.preventDefault();
-    rollen.um();
+    if (anzeige?.plan) $('spielen').click();
+    else rollen.um();
   } else if (offen && ['PageDown', 'ArrowRight'].includes(e.key)) {
     e.preventDefault();
     blaettern(1);

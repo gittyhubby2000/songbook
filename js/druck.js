@@ -1,7 +1,10 @@
-// Text mit Akkorden und Tabs als PDF (A4), ohne fremde Bibliothek. Ohne DOM, per Node testbar.
+// PDF erzeugen ohne fremde Bibliothek. Ohne DOM, per Node testbar.
+// Text mit Akkorden und Tabs wird als Schrift und Linien gesetzt, Noten und Bilder kommen als JPEG hinein.
 import { leseTab, umbrich, teilGroesse, zeichneTeil, stimmungVon } from './tabulatur.js';
+import { transponiere, tonart, akkordeIn, istDeutsch, istAkkord } from './akkorde.js';
 
-const BREITE = 595, HOEHE = 842, RAND = 44;
+export const A4 = [595, 842];
+const RAND = 44;
 
 // Zeichenbreiten der Helvetica (Tausendstel), ab Leerzeichen bis ~
 const WEITEN = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556,
@@ -25,13 +28,31 @@ export function weite(text, groesse, fett = false) {
 
 const zahl = n => Math.round(n * 100) / 100;
 
-// Zeichenbefehle einer Seite; Koordinaten von oben links
-class Seite {
-  constructor() { this.befehle = [`1 0 0 -1 0 ${HOEHE} cm`]; }
+// Eine Seite; Koordinaten von oben links
+export class Seite {
+  constructor(breite = A4[0], hoehe = A4[1]) {
+    Object.assign(this, { breite, hoehe, befehle: [`1 0 0 -1 0 ${zahl(hoehe)} cm`], bilder: [] });
+  }
+
   text(x, y, inhalt, { groesse = 11, schrift = 'F1', grau = 0 } = {}) {
     const t = kodiere(inhalt).replace(/[\\()]/g, '\\$&');
     this.befehle.push(`${grau} g BT /${schrift} ${zahl(groesse)} Tf 1 0 0 -1 ${zahl(x)} ${zahl(y)} Tm (${t}) Tj ET`);
   }
+
+  // bild: { daten: Uint8Array (JPEG), breite, hoehe } in Bildpunkten
+  bild(bild, x, y, breite, hoehe) {
+    this.bilder.push(bild);
+    this.befehle.push(`q ${zahl(breite)} 0 0 ${zahl(-hoehe)} ${zahl(x)} ${zahl(y + hoehe)} cm /B${this.bilder.length} Do Q`);
+  }
+}
+
+// Ein Bild füllt eine Seite: Hoch- oder Querformat je nach Form
+export function seiteAusBild(bild, rand = 18) {
+  const [b, h] = bild.breite > bild.hoehe ? [A4[1], A4[0]] : A4;
+  const s = Math.min((b - 2 * rand) / bild.breite, (h - 2 * rand) / bild.hoehe);
+  const seite = new Seite(b, h);
+  seite.bild(bild, (b - bild.breite * s) / 2, rand, bild.breite * s, bild.hoehe * s);
+  return seite;
 }
 
 // „Stift“ für zeichneTeil(): dieselben Aufrufe wie auf dem Bildschirm
@@ -62,94 +83,135 @@ function stift(seite, links, oben, s) {
     schrift(tx, ty, text, art) {
       const [groesse, schrift] = { bund: [12, 'F2'], 'bund gehalten': [12, 'F1'], technik: [9.5, 'F1'],
         schluessel: [13, 'F2'], anmerkung: [13, 'F3'] }[art] || [12, 'F1'];
-      const links2 = art === 'anmerkung' ? 0 : weite(text, groesse, schrift === 'F2') / 2;
-      seite.text(Number(x(tx - links2)), Number(y(ty)), text, { groesse: groesse * s, schrift });
+      const halb = art === 'anmerkung' ? 0 : weite(text, groesse, schrift === 'F2') / 2;
+      seite.text(Number(x(tx - halb)), Number(y(ty)), text, { groesse: groesse * s, schrift });
     },
   };
 }
 
-// Akkordzeilen: Stücke in Worte zerlegen, Akkord über dem ersten Wort
-function worte(z) {
+// Akkordzeile in Worte zerlegen, der Akkord steht über dem ersten Wort
+function worte(z, benenne) {
   return z.stuecke.flatMap(s => (s.text.match(/\s*\S+\s*/g) || [s.text])
-    .map((text, i) => ({ akkord: i ? '' : s.akkord.replace(/^\*/, ''), text })));
+    .map((text, i) => ({ akkord: i || !s.akkord ? '' : benenne(s.akkord), text })));
 }
 
-export function pdfAusLied({ titel, interpret = '', dokument }) {
+// Ein Satzversuch mit Schriftfaktor f und ein oder zwei Spalten
+function setze({ titel, interpret, dokument, benenne }, f, spalten) {
+  const [B, H] = A4, nutz = B - 2 * RAND, steg = 22, spalte = (nutz - steg * (spalten - 1)) / spalten;
   const seiten = [new Seite()];
-  let seite = seiten[0], y = RAND;
-  const nutz = BREITE - 2 * RAND;
+  let seite = seiten[0], nr = 0, oben = RAND, y = RAND, umgebrochen = false;
+  const links = () => RAND + nr * (spalte + steg);
   const platz = hoehe => {
-    if (y + hoehe <= HOEHE - RAND) return;
-    seiten.push(seite = new Seite());
-    y = RAND;
+    if (y + hoehe <= H - RAND) return;
+    if (++nr >= spalten) {
+      seiten.push(seite = new Seite());
+      nr = 0;
+      oben = RAND;
+    }
+    y = oben;
   };
-  const zeile = (inhalt, hoehe, opt) => { platz(hoehe); y += hoehe; seite.text(RAND, y - hoehe * 0.25, inhalt, opt); };
+  const zeile = (inhalt, hoehe, opt) => { platz(hoehe); y += hoehe; seite.text(links(), y - hoehe * 0.25, inhalt, opt); };
 
-  zeile(titel, 24, { groesse: 18, schrift: 'F2' });
-  if (interpret) zeile(interpret, 16, { groesse: 12, grau: 0.4 });
-  y += 8;
+  seite.text(RAND, y + 18, titel, { groesse: 18, schrift: 'F2' });
+  y += 24;
+  if (interpret) { seite.text(RAND, y + 12, interpret, { groesse: 12, grau: 0.4 }); y += 16; }
+  oben = y = y + 8;
 
   for (const z of dokument.zeilen) {
-    if (z.art === 'kopf') { platz(48); y += 4; zeile(z.text, 17, { groesse: 11.5, schrift: 'F2', grau: 0.35 }); }
-    else if (z.art === 'leer') y += 9;
+    if (z.art === 'kopf') { platz(48 * f); if (y > oben) y += 4 * f; zeile(z.text, 17 * f, { groesse: 11.5 * f, schrift: 'F2', grau: 0.35 }); }
+    else if (z.art === 'leer') { if (y > oben) y += 9 * f; }
     else if (z.art === 'tab') {
       const tab = leseTab(z.block);
       if (stimmungVon(tab)) zeile(stimmungVon(tab), 13, { groesse: 9, grau: 0.4 });
-      const teile = umbrich(tab);
+      // so umbrechen, dass die Bundzahlen lesbar groß bleiben
+      const teile = umbrich(tab, Math.floor((nutz / 0.75 - 34) / 10));
       teile.forEach(([von, bis], i) => {
-        const [b, h] = teilGroesse(tab, von, bis, i === teile.length - 1);
-        const s = Math.min(0.85, nutz / b);
+        const letzter = i === teile.length - 1;
+        const [b, h] = teilGroesse(tab, von, bis, letzter);
+        const s = Math.min(0.8, nutz / b);
         platz(h * s);
-        zeichneTeil(tab, von, bis, i === teile.length - 1, stift(seite, RAND - 8 * s, y, s));
+        zeichneTeil(tab, von, bis, letzter, stift(seite, links() - 8 * s, y, s));
         y += h * s + 2;
       });
     } else {
-      // in Zeilen umbrechen, die auf die Seite passen
       const reihen = [[]];
       let x = 0;
-      for (const w of worte(z)) {
-        const b = Math.max(z.mitText ? weite(w.text, 11.5) : 0, w.akkord ? weite(w.akkord, 11, true) + 6 : 0);
-        if (x + b > nutz && x > 0) { reihen.push([]); x = 0; }
+      for (const w of worte(z, benenne)) {
+        const b = Math.max(z.mitText ? weite(w.text, 11.5 * f) : 0, w.akkord ? weite(w.akkord, 11 * f, true) + 6 * f : 0);
+        if (x + b > spalte && x > 0) { reihen.push([]); x = 0; umgebrochen = true; }
         reihen.at(-1).push({ ...w, x });
         x += b;
       }
       for (const reihe of reihen) {
-        const oben = z.mitAkkord ? 13 : 0, unten = z.mitText ? 14 : 0;
-        platz(oben + unten + 1);
+        const ueber = z.mitAkkord ? 13 * f : 0, unter = z.mitText ? 14 * f : 0;
+        platz(ueber + unter + 1);
         for (const w of reihe) {
-          if (w.akkord) seite.text(RAND + w.x, y + 10.5, w.akkord, { groesse: 11, schrift: 'F2' });
-          if (z.mitText && w.text.trim()) seite.text(RAND + w.x, y + oben + 10.5, w.text.replace(/\s+$/, ''), { groesse: 11.5 });
+          if (w.akkord) seite.text(links() + w.x, y + 10.5 * f, w.akkord, { groesse: 11 * f, schrift: 'F2' });
+          if (z.mitText && w.text.trim()) seite.text(links() + w.x, y + ueber + 10.5 * f, w.text.replace(/\s+$/, ''), { groesse: 11.5 * f });
         }
-        y += oben + unten + 1;
+        y += ueber + unter + 1;
       }
     }
   }
-  return schreibe(seiten);
+  return { seiten, umgebrochen };
 }
 
-// Aufbau der Datei: Katalog, Seitenbaum, drei Schriften, dann je Seite Objekt und Inhalt
-function schreibe(seiten) {
-  const schriften = ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'];
-  const objekte = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    `<< /Type /Pages /Count ${seiten.length} /Kids [${seiten.map((_, i) => `${6 + 2 * i} 0 R`).join(' ')}] >>`,
-    ...schriften.map(f => `<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`),
-  ];
-  seiten.forEach((s, i) => {
+// Möglichst auf eine Seite bringen (etwas kleiner, notfalls zweispaltig), damit man nicht blättern muss
+export function seitenAusLied({ titel, interpret = '', dokument, optionen = {} }) {
+  const deutscheEingabe = istDeutsch(akkordeIn(dokument)), t = tonart(dokument);
+  const benenne = a => (istAkkord(a) ? transponiere(a, { ...optionen, deutscheEingabe, tonart: t }) : a.replace(/^\*/, ''));
+  const lied = { titel, interpret, dokument, benenne };
+  const mitTabs = dokument.zeilen.some(z => z.art === 'tab');
+  const normal = setze(lied, 1, 1);
+  if (normal.seiten.length === 1) return normal.seiten;
+  for (const [f, spalten] of [[0.92, 1], [1, 2], [0.92, 2], [0.85, 1], [0.85, 2]]) {
+    if (spalten === 2 && mitTabs) continue;
+    const versuch = setze(lied, f, spalten);
+    if (versuch.seiten.length === 1 && (spalten === 1 || !versuch.umgebrochen)) return versuch.seiten;
+  }
+  return normal.seiten;
+}
+
+// Aufbau der Datei: Katalog, Seitenbaum, drei Schriften, dann je Seite Objekt, Inhalt und Bilder
+export function schreibePdf(seiten) {
+  const objekte = [];                                   // jeweils [Text] oder [Kopf, Daten, Fuß]
+  const neu = (...teile) => objekte.push(teile) && objekte.length;
+  neu('<< /Type /Catalog /Pages 2 0 R >>');
+  neu('');                                              // Seitenbaum, wird unten gefüllt
+  for (const f of ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique']) neu(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`);
+  const nummern = seiten.map(s => {
+    const bilder = s.bilder.map(b => neu(
+      `<< /Type /XObject /Subtype /Image /Width ${b.breite} /Height ${b.hoehe} /ColorSpace /DeviceRGB /BitsPerComponent 8 `
+      + `/Filter /DCTDecode /Length ${b.daten.length} >>\nstream\n`, b.daten, '\nendstream'));
     const inhalt = s.befehle.join('\n');
-    objekte.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${BREITE} ${HOEHE}] /Contents ${7 + 2 * i} 0 R `
-      + '/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>');
-    objekte.push(`<< /Length ${inhalt.length} >>\nstream\n${inhalt}\nendstream`);
+    const nrInhalt = neu(`<< /Length ${inhalt.length} >>\nstream\n${inhalt}\nendstream`);
+    const xobjekte = bilder.length ? ` /XObject << ${bilder.map((n, i) => `/B${i + 1} ${n} 0 R`).join(' ')} >>` : '';
+    return neu(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${zahl(s.breite)} ${zahl(s.hoehe)}] /Contents ${nrInhalt} 0 R `
+      + `/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>${xobjekte} >> >>`);
   });
-  let pdf = '%PDF-1.4\n';
-  const stellen = objekte.map((o, i) => {
-    const stelle = pdf.length;
-    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  objekte[1] = [`<< /Type /Pages /Count ${seiten.length} /Kids [${nummern.map(n => `${n} 0 R`).join(' ')}] >>`];
+
+  const stuecke = [];
+  let laenge = 0;
+  const schreib = teil => {
+    const b = typeof teil === 'string' ? Uint8Array.from(teil, z => z.charCodeAt(0)) : teil;
+    stuecke.push(b);
+    laenge += b.length;
+  };
+  schreib('%PDF-1.4\n');
+  const stellen = objekte.map((teile, i) => {
+    const stelle = laenge;
+    schreib(`${i + 1} 0 obj\n`);
+    teile.forEach(schreib);
+    schreib('\nendobj\n');
     return stelle;
   });
-  const tabelle = pdf.length;
-  pdf += `xref\n0 ${objekte.length + 1}\n0000000000 65535 f \n`
+  const tabelle = laenge;
+  schreib(`xref\n0 ${objekte.length + 1}\n0000000000 65535 f \n`
     + stellen.map(s => String(s).padStart(10, '0') + ' 00000 n \n').join('')
-    + `trailer\n<< /Size ${objekte.length + 1} /Root 1 0 R >>\nstartxref\n${tabelle}\n%%EOF\n`;
-  return Uint8Array.from(pdf, z => z.charCodeAt(0));
+    + `trailer\n<< /Size ${objekte.length + 1} /Root 1 0 R >>\nstartxref\n${tabelle}\n%%EOF\n`);
+  const pdf = new Uint8Array(laenge);
+  let wo = 0;
+  for (const s of stuecke) { pdf.set(s, wo); wo += s.length; }
+  return pdf;
 }

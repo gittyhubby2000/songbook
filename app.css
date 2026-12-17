@@ -9,6 +9,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   -webkit-text-size-adjust:100%}
 #app{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);height:100vh;height:100dvh;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+/* iPad: am oberen Bildschirmrand verwischt das System den Inhalt, deshalb etwas Abstand */
+@media (pointer:coarse){#app{padding-top:calc(env(safe-area-inset-top) + 12px);box-sizing:border-box}}
 .leise{color:var(--muted);font-size:13px}
 .knopf{min-height:40px;min-width:40px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;
   background:var(--panel);color:var(--ink);font:inherit;font-size:14.5px;cursor:pointer}
@@ -147,6 +149,14 @@ svg.tab .anmerkung{font-size:13px;font-style:italic;text-anchor:start}
 #neu-vorschau .lied{font-size:15px !important;box-shadow:none;border:1px solid var(--line);border-radius:10px;padding:12px}
 .neu-inhalt a{color:var(--accent)}
 @media (max-width:560px){.paar{grid-template-columns:1fr}}
+
+/* Abspielen und PDF-Export */
+#klang{max-width:130px}
+#bpm{width:110px;accent-color:var(--accent)}
+#bpm-wert{min-width:4.6em;font-variant-numeric:tabular-nums}
+#export{width:min(440px,94vw);height:auto;max-height:80dvh}
+.stapel{display:flex;flex-direction:column;gap:8px}
+.stapel[hidden]{display:none}
 
 /* Interpreten-Auswahl */
 dialog{width:min(460px,94vw);height:min(720px,86dvh);padding:0;border:1px solid var(--line);border-radius:14px;

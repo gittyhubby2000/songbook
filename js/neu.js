@@ -1,7 +1,6 @@
 // Dialog „Neu hinzufügen“: Text mit Akkorden oder eine Datei, auch zum Bearbeiten eigener Texte.
 import { zuChordPro, leseChordPro, akkordeIn } from './akkorde.js';
 import { dateiName } from './ablage.js';
-import { pdfAusLied } from './druck.js';
 
 const $ = id => document.getElementById(id);
 const ENTWURF = 'songbook-entwurf';
@@ -126,22 +125,10 @@ export function neuDialog({ quelle, vorschau, anmeldeKnopf, songZu, fertig }) {
           }
         }
       }
-      // zum Text zusätzlich ein PDF im selben Ordner; schlägt das fehl, bleibt der Text gespeichert
-      let hinweis = '';
-      if (art === 'text') {
-        status('Speichert das PDF …');
-        try {
-          const dokument = leseChordPro(zuChordPro($('neu-text').value));
-          await q.speichereKopie(eintrag, new Blob([pdfAusLied({ titel, interpret: interpretName, dokument })], { type: 'application/pdf' }));
-        } catch (fehler) {
-          console.error(fehler);
-          hinweis = 'Der Text ist gespeichert, das PDF leider nicht: ' + fehler.message;
-        }
-      }
       const war = bearbeitet;
       localStorage.removeItem(ENTWURF);
       dialog.close();
-      fertig(eintrag, war, hinweis);
+      fertig(eintrag, war);
     } catch (fehler) {
       console.error(fehler);
       $('neu-speichern').disabled = false;
