@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Songbook">
+<meta name="theme-color" content="#f6f4ef">
+<title>Songbook</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <aside id="liste" aria-label="Songliste">
+    <header class="kopf">
+      <div class="kopfzeile">
+        <h1>Songbook</h1>
+        <span id="anzahl" class="leise" aria-live="polite">lädt …</span>
+      </div>
+      <input id="suche" type="search" placeholder="Titel, Interpret, Komponist" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Songs suchen">
+      <div class="filter">
+        <button id="interpret-knopf" type="button" class="knopf">Alle Interpreten</button>
+        <select id="instrument" class="knopf" aria-label="Instrument"><option value="">Alle Instrumente</option></select>
+        <button id="zuruecksetzen" type="button" class="knopf" hidden aria-label="Suche und Filter zurücksetzen">✕</button>
+      </div>
+      <div id="status" class="status" hidden></div>
+    </header>
+    <div id="treffer" class="vliste" aria-label="Treffer"></div>
+  </aside>
+
+  <main id="song">
+    <div id="leer" class="leer">Links einen Song wählen.</div>
+    <div id="mappe" hidden>
+      <header class="songkopf">
+        <button id="zurueck" type="button" class="knopf nur-schmal">‹ Liste</button>
+        <button id="seitenleiste" type="button" class="knopf nur-breit" aria-label="Songliste ein- und ausblenden">☰</button>
+        <div class="songtitel">
+          <h2 id="titel"></h2>
+          <div id="von" class="leise"></div>
+        </div>
+        <div class="werkzeug">
+          <button id="kleiner" type="button" class="knopf" aria-label="Verkleinern">−</button>
+          <button id="groesser" type="button" class="knopf" aria-label="Vergrößern">+</button>
+          <button id="einpassen" type="button" class="knopf">Ganze Seite</button>
+        </div>
+      </header>
+      <nav id="materialien" aria-label="Materialien"></nav>
+      <div id="blatt" tabindex="-1"></div>
+    </div>
+  </main>
+</div>
+
+<dialog id="interpreten">
+  <div class="dialogkopf">
+    <input id="interpret-suche" type="search" placeholder="Interpret suchen" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Interpret suchen">
+    <button id="interpret-schliessen" type="button" class="knopf">Fertig</button>
+  </div>
+  <div id="interpret-liste" class="vliste"></div>
+</dialog>
+
+<script src="konfig.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
