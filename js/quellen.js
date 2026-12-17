@@ -55,6 +55,13 @@ export class LokalQuelle {
     const { datei } = await antwort.json();
     return { interpret, titel, datei };
   }
+
+  // PDF neben den gespeicherten Text legen (gleicher Name)
+  async speichereKopie({ datei }, inhalt) {
+    const antwort = await this.holen(this.basis + datei.replace(/\.cho$/, '.pdf').split('/').map(encodeURIComponent).join('/'),
+      { method: 'PUT', headers: { 'X-Songbook': '1' }, body: inhalt });
+    if (!antwort.ok) throw new Error(`PDF nicht gespeichert (${antwort.status}).`);
+  }
 }
 
 // ---------- Google Drive ----------
@@ -306,6 +313,19 @@ export class DriveQuelle {
     })).json();
     this.ordnerListen.delete(eltern);
     return neu.id;
+  }
+
+  // PDF in denselben Ordner wie der Text; als „kopie“ markiert, damit die App sie nicht doppelt zeigt
+  async speichereKopie({ driveId }, inhalt) {
+    const { name, parents: [eltern] } = await (await this.api(`${API}/${encodeURIComponent(driveId)}?fields=name,parents`)).json();
+    const pdf = name.replace(/\.cho$/, '.pdf');
+    this.ordnerListen.delete(eltern);
+    const vorhanden = (await this.liste(eltern)).get(pdf.normalize('NFC'));
+    const typ = 'application/pdf';
+    if (vorhanden) {
+      await this.api(`${HOCHLADEN}/${encodeURIComponent(vorhanden.id)}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': typ }, body: inhalt });
+    } else await this.hochladen({ name: pdf, parents: [eltern], appProperties: { songbook: 'kopie' } }, inhalt, typ);
+    this.ordnerListen.delete(eltern);
   }
 
   // Neue Datei anlegen (ohne driveId) oder eine von der App angelegte überschreiben

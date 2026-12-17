@@ -258,7 +258,8 @@ const neu = neuDialog({
   anmeldeKnopf: () => anmeldeKnopf(),
   songZu: id => index.nachId.get(id),
   // nach dem Speichern: in die Liste aufnehmen und gleich anzeigen
-  fertig(eintrag, bearbeitet) {
+  fertig(eintrag, bearbeitet, hinweis) {
+    status(hinweis);
     const gewaehlt = instrument.value;
     if (!bearbeitet) {
       fuegeEin(katalog, [eintrag]);

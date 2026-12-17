@@ -1,6 +1,7 @@
 // Ein Material in der Blattfläche anzeigen: PDF, Bild, MusicXML, Text mit Akkorden, Audio.
 // zeige() liefert { art, zoom(), einpassen(), neu(), ende(), transponierbar, tonart, setze(optionen) }.
 import { leseChordPro, transponiere, tonart, akkordeIn, istDeutsch, istAkkord } from './akkorde.js';
+import { tabElement } from './tabulatur.js';
 
 const WORKER = 'lib/pdf.worker.min.js';
 const MAX_PIXEL = 12e6;              // iPad: sehr große Zeichenflächen bleiben sonst leer
@@ -151,7 +152,11 @@ export function liedElement(dokument, optionen = {}) {
   const deutscheEingabe = istDeutsch(akkordeIn(dokument));
   const t = tonart(dokument);
   const lied = el('div', 'lied');
+  if ((optionen.halbtoene || 0) % 12 && dokument.zeilen.some(z => z.art === 'tab')) {
+    lied.append(el('div', 'stimmung', 'Die Tabulatur bleibt in der Originallage.'));
+  }
   for (const z of dokument.zeilen) {
+    if (z.art === 'tab') { lied.append(tabElement(z.block)); continue; }
     if (z.art === 'kopf') { lied.append(el('div', 'abschnitt', z.text)); continue; }
     if (z.art === 'leer') { lied.append(el('div', 'leerzeile')); continue; }
     const zeile = el('div', 'zeile-lied' + (z.mitAkkord ? '' : ' ohne-akkorde') + (z.mitText ? '' : ' nur-akkorde'));

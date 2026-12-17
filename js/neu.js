@@ -1,10 +1,12 @@
 // Dialog „Neu hinzufügen“: Text mit Akkorden oder eine Datei, auch zum Bearbeiten eigener Texte.
 import { zuChordPro, leseChordPro, akkordeIn } from './akkorde.js';
 import { dateiName } from './ablage.js';
+import { pdfAusLied } from './druck.js';
 
 const $ = id => document.getElementById(id);
 const ENTWURF = 'songbook-entwurf';
 const TEXT_NAME = 'Text & Akkorde';
+const nurTabs = dokument => dokument.zeilen.some(z => z.art === 'tab') && !akkordeIn(dokument).length;
 
 export function neuDialog({ quelle, vorschau, anmeldeKnopf, songZu, fertig }) {
   const dialog = $('neu');
@@ -43,9 +45,11 @@ export function neuDialog({ quelle, vorschau, anmeldeKnopf, songZu, fertig }) {
     }
     const dokument = leseChordPro(zuChordPro(text));
     const akkorde = [...new Set(akkordeIn(dokument))];
-    $('neu-befund').textContent = akkorde.length
-      ? `${akkorde.length} verschiedene Akkorde erkannt: ${akkorde.join('  ')}`
-      : 'Noch keine Akkorde erkannt.';
+    const tabs = dokument.zeilen.filter(z => z.art === 'tab').length;
+    $('neu-befund').textContent = [
+      akkorde.length && `${akkorde.length} verschiedene Akkorde erkannt: ${akkorde.join('  ')}`,
+      tabs && `${tabs} Tabulatur-${tabs > 1 ? 'Systeme' : 'System'} erkannt`,
+    ].filter(Boolean).join(' · ') || 'Noch keine Akkorde oder Tabs erkannt.';
     $('neu-vorschau').replaceChildren(vorschau(dokument));
   }
 
@@ -75,13 +79,15 @@ export function neuDialog({ quelle, vorschau, anmeldeKnopf, songZu, fertig }) {
     const titel = $('neu-titel').value.trim(), interpret = $('neu-interpret').value.trim();
     if (!titel) return status('Bitte einen Titel eingeben.', { fehler: true });
     const q = quelle();
-    let inhalt, typ, instrument, endung;
+    let inhalt, typ, instrument, endung, zusatz = '';
     if (art === 'text') {
       if (!$('neu-text').value.trim()) return status('Noch kein Text eingegeben.', { fehler: true });
       const kopf = `{title: ${titel}}\n` + (interpret ? `{artist: ${interpret}}\n` : '');
-      inhalt = new Blob([kopf + zuChordPro($('neu-text').value) + '\n']);
+      const chordPro = zuChordPro($('neu-text').value);
+      inhalt = new Blob([kopf + chordPro + '\n']);
       typ = 'text/plain; charset=UTF-8';
-      instrument = TEXT_NAME;
+      // reine Tabulatur läuft unter Gitarre
+      [instrument, zusatz] = nurTabs(leseChordPro(chordPro)) ? ['Gitarre', 'Tabulatur'] : [TEXT_NAME, ''];
       endung = 'cho';
     } else {
       const datei = $('neu-datei').files[0];
@@ -110,7 +116,8 @@ export function neuDialog({ quelle, vorschau, anmeldeKnopf, songZu, fertig }) {
       } else {
         const vorhanden = new Set((song?.materialien || []).map(m => m.datei.split('/').pop()));
         for (let n = 1; !eintrag; n++) {
-          const name = `${instrument}${n > 1 ? ` (${n})` : ''}.${endung}`;
+          const marke = [zusatz, n > 1 ? n : ''].filter(Boolean).join(' ');
+          const name = `${instrument}${marke ? ` (${marke})` : ''}.${endung}`;
           if (vorhanden.has(name)) continue;
           try {
             eintrag = await q.speichern({ interpret: interpretName, titel, instrument, inhalt, typ, name });
@@ -119,10 +126,22 @@ export function neuDialog({ quelle, vorschau, anmeldeKnopf, songZu, fertig }) {
           }
         }
       }
+      // zum Text zusätzlich ein PDF im selben Ordner; schlägt das fehl, bleibt der Text gespeichert
+      let hinweis = '';
+      if (art === 'text') {
+        status('Speichert das PDF …');
+        try {
+          const dokument = leseChordPro(zuChordPro($('neu-text').value));
+          await q.speichereKopie(eintrag, new Blob([pdfAusLied({ titel, interpret: interpretName, dokument })], { type: 'application/pdf' }));
+        } catch (fehler) {
+          console.error(fehler);
+          hinweis = 'Der Text ist gespeichert, das PDF leider nicht: ' + fehler.message;
+        }
+      }
       const war = bearbeitet;
       localStorage.removeItem(ENTWURF);
       dialog.close();
-      fertig(eintrag, war);
+      fertig(eintrag, war, hinweis);
     } catch (fehler) {
       console.error(fehler);
       $('neu-speichern').disabled = false;

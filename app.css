@@ -117,6 +117,22 @@ audio{display:block;width:min(100%,520px);margin:30px auto}
 .tx{white-space:pre;min-height:1.3em}
 .nur-akkorde .ak{padding-right:1.1em}
 
+/* Tabulatur */
+.tab-system{margin:.4em 0 .8em}
+.stimmung{font-size:.8em;color:var(--muted);margin:.2em 0}
+svg.tab{display:block;max-width:100%;height:auto;color:#111;font-family:ui-sans-serif,-apple-system,Helvetica,Arial,sans-serif}
+svg.tab .saite{stroke:#777;stroke-width:.8}
+svg.tab .takt{stroke:#222;stroke-width:1.2}
+svg.tab .bogen,svg.tab .rutscher{fill:none;stroke:currentColor;stroke-width:1.2}
+svg.tab .pfeil{fill:currentColor}
+svg.tab .frei{fill:#fff}
+svg.tab text{fill:currentColor;text-anchor:middle}
+svg.tab .bund{font-size:12px;font-weight:600}
+svg.tab .gehalten{font-weight:400}
+svg.tab .technik{font-size:9.5px}
+svg.tab .schluessel{font-size:13px;font-weight:700}
+svg.tab .anmerkung{font-size:13px;font-style:italic;text-anchor:start}
+
 /* Neu hinzufügen */
 #neu{width:min(720px,96vw);height:min(900px,92dvh)}
 .dialogkopf h3{flex:1;margin:0;align-self:center;font-size:17px}

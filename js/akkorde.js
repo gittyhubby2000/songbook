@@ -1,5 +1,6 @@
 // Akkorde erkennen, transponieren und zwischen „Akkorde über dem Text“ und ChordPro umwandeln.
 // Ohne DOM, damit per Node testbar.
+import { tabZeile, tabBlock } from './tabulatur.js';
 
 const GRUND = '[A-H](?:#|b|♯|♭)?';
 const ART = '(?:maj|min|dim|aug|sus|add|omit|no|m|M|°|ø|Δ|\\+|-|[0-9]|\\(|\\)|#|b|♯|♭|,)*';
@@ -39,10 +40,19 @@ function verschmelze(akkordZeile, text) {
 // Nimmt Text wie von Ultimate Guitar (Akkorde über dem Text) oder schon ChordPro.
 export function zuChordPro(eingabe) {
   const zeilen = eingabe.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/ /g, ' ')
-    .replace(/\[\/?(tab|ch)\]/g, '').split('\n');
+    .replace(/\[\/?(tab|ch)\]/g, '')
+    .replace(/^\s*\{\s*(?:start_of_tab|end_of_tab|sot|eot)\b[^}]*\}\s*\n?/gim, '')      // wird unten neu gesetzt
+    .split('\n');
   const aus = [];
   for (let i = 0; i < zeilen.length; i++) {
     const z = zeilen[i].trimEnd();
+    // Tabulatur unverändert lassen, nur kennzeichnen
+    const block = tabBlock(zeilen, i);
+    if (block) {
+      aus.push('{sot}', ...zeilen.slice(i, i + block.length).map(t => t.trimEnd()), '{eot}');
+      i += block.length - 1;
+      continue;
+    }
     const kopf = z.match(UEBERSCHRIFT);
     // „[Chorus]“ ist eine Überschrift, „[C]Hallo“ schon ChordPro
     if (kopf && !istAkkord(kopf[1]) && !kopf[1].startsWith('*') && (ABSCHNITT.test(kopf[1]) || !kopf[2])) {
@@ -52,7 +62,7 @@ export function zuChordPro(eingabe) {
     }
     if (istAkkordZeile(z)) {
       const naechste = (zeilen[i + 1] ?? '').trimEnd();
-      if (naechste && !istAkkordZeile(naechste) && !UEBERSCHRIFT.test(naechste) && !/\[[^\]]+\]/.test(naechste) && !/^\{/.test(naechste)) {
+      if (naechste && !istAkkordZeile(naechste) && !tabZeile(naechste) && !UEBERSCHRIFT.test(naechste) && !/\[[^\]]+\]/.test(naechste) && !/^\{/.test(naechste)) {
         aus.push(verschmelze(z, naechste));
         i++;
       } else {
@@ -60,7 +70,7 @@ export function zuChordPro(eingabe) {
       }
       continue;
     }
-    aus.push(z);
+    aus.push(z.replace(/^\|\s+(?=[A-Za-z])/, ''));   // „|  Guitar 2“ -> „Guitar 2“
   }
   return aus.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\s+$/g, '');
 }
@@ -70,7 +80,15 @@ export function zuChordPro(eingabe) {
 export function leseChordPro(text) {
   const meta = {};
   const zeilen = [];
-  for (const roh of text.replace(/\r\n?/g, '\n').split('\n')) {
+  const alle = text.replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < alle.length; i++) {
+    const roh = alle[i];
+    const block = tabBlock(alle, i);
+    if (block) {
+      zeilen.push({ art: 'tab', block });
+      i += block.length - 1;
+      continue;
+    }
     const d = roh.match(/^\s*\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/i);
     if (d) {
       const name = d[1].toLowerCase(), wert = d[2] || '';
