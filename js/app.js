@@ -196,8 +196,9 @@ $('einpassen').addEventListener('click', () => {
 
 let neuZeichnen, letzteGroesse = '';
 new ResizeObserver(() => {
-  const groesse = `${blatt.clientWidth}x${blatt.clientHeight}`;
-  if (!blatt.clientWidth || groesse === letzteGroesse) return;
+  // Außenmaße vergleichen: Rollbalken, die durch das Blatt selbst entstehen, lösen so kein neues Anordnen aus
+  const groesse = `${blatt.offsetWidth}x${blatt.offsetHeight}`;
+  if (!blatt.offsetWidth || groesse === letzteGroesse) return;
   letzteGroesse = groesse;
   clearTimeout(neuZeichnen);
   neuZeichnen = setTimeout(() => anzeige?.neu(), 150);
