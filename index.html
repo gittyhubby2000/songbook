@@ -29,6 +29,10 @@
         <select id="instrument" class="knopf" aria-label="Instrument"><option value="">Alle Instrumente</option></select>
         <button id="zuruecksetzen" type="button" class="knopf" hidden aria-label="Suche und Filter zurücksetzen">✕</button>
       </div>
+      <div class="filter liste-kopf">
+        <select id="liste-wahl" class="knopf" aria-label="Liste auswählen"><option value="">Alle Songs</option></select>
+        <button id="listen-knopf" type="button" class="knopf">Listen bearbeiten</button>
+      </div>
       <div id="status" class="status" hidden></div>
     </header>
     <div id="treffer" class="vliste" aria-label="Treffer"></div>
@@ -49,6 +53,7 @@
           <button id="groesser" type="button" class="knopf" aria-label="Vergrößern">+</button>
           <button id="einpassen" type="button" class="knopf">Ganze Seite</button>
           <button id="dazu" type="button" class="knopf">+ Material</button>
+          <button id="zu-liste" type="button" class="knopf">♪ Liste</button>
           <button id="medien-knopf" type="button" class="knopf" aria-expanded="false" aria-controls="medien">♫ Anhören</button>
         </div>
       </header>
@@ -147,6 +152,43 @@
     </div>
     <p id="export-status" class="status" aria-live="polite"></p>
     <button id="export-speichern" type="button" class="knopf haupt" hidden>PDF speichern</button>
+  </div>
+</dialog>
+
+<dialog id="zu-liste" aria-labelledby="zu-liste-titel">
+  <div class="dialogkopf">
+    <h3 id="zu-liste-titel">Zu Listen hinzufügen</h3>
+    <button id="zu-liste-fertig" type="button" class="knopf haupt">Fertig</button>
+  </div>
+  <div class="neu-inhalt">
+    <p class="leise">Song: <strong id="zu-liste-song"></strong></p>
+    <div id="zu-liste-wahl" class="stapel"></div>
+    <div class="eingabe-zeile">
+      <input id="zu-liste-neu" type="text" placeholder="Neue Liste, z. B. Lehrerband" autocomplete="off" aria-label="Name der neuen Liste">
+      <button id="zu-liste-anlegen" type="button" class="knopf">Anlegen</button>
+    </div>
+    <p id="zu-liste-meldung" class="status" hidden></p>
+  </div>
+</dialog>
+
+<dialog id="listen" aria-labelledby="listen-titel">
+  <div class="dialogkopf">
+    <h3 id="listen-titel">Liste bearbeiten</h3>
+    <button id="listen-fertig" type="button" class="knopf haupt">Fertig</button>
+  </div>
+  <div class="neu-inhalt">
+    <p id="listen-leer" class="leise" hidden></p>
+    <div id="listen-bearbeiten" hidden>
+      <div class="eingabe-zeile">
+        <input id="listen-name" type="text" aria-label="Name der Liste" autocomplete="off">
+        <button id="listen-loeschen" type="button" class="knopf">Liste löschen</button>
+      </div>
+      <ol id="listen-songs" class="listen-songs"></ol>
+    </div>
+    <div class="eingabe-zeile">
+      <input id="listen-neu" type="text" placeholder="Neue Liste anlegen, Name eingeben, Enter" autocomplete="off" aria-label="Name der neuen Liste">
+    </div>
+    <p id="listen-meldung" class="status" hidden></p>
   </div>
 </dialog>
 

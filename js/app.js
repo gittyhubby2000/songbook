@@ -9,11 +9,13 @@ import { medienLeiste } from './leiste.js';
 import { Spieler, KLAENGE } from './klang.js';
 import { exportDialog, exportierbar } from './export.js';
 import { tonartName } from './akkorde.js';
+import { listenAnsicht } from './listenansicht.js';
 
 const $ = id => document.getElementById(id);
 const app = $('app'), blatt = $('blatt'), suche = $('suche'), instrument = $('instrument');
 
 let quelle, index, katalog;
+let listeId = '';         // ausgewählte Liste, '' = alle Songs
 let interpret = '';
 let treffer = [];
 let offen = null;          // { song, nr }
@@ -29,14 +31,22 @@ const songListe = new VirtuelleListe($('treffer'), 58, (song, b) => {
 
 function filtern(nachOben = true) {
   treffer = filtere(index, { text: suche.value, interpret, instrument: instrument.value });
+  if (listeId) {
+    // in einer Liste: nur ihre Songs, in ihrer Reihenfolge (Suche und Filter gelten weiter)
+    const reihe = new Map(listen.songsDerListe().map((id, i) => [id, i]));
+    treffer = treffer.filter(s => reihe.has(s.id)).sort((a, b) => reihe.get(a.id) - reihe.get(b.id));
+    nachOben = nachOben && !suche.value;
+  }
   songListe.setze(treffer, { nachOben });
-  $('anzahl').textContent = `${treffer.length.toLocaleString('de')} Songs`;
-  const gefiltert = !!(suche.value || interpret || instrument.value);
+  $('anzahl').textContent = listeId
+    ? `${treffer.length.toLocaleString('de')} in „${listen.name()}“`
+    : `${treffer.length.toLocaleString('de')} Songs`;
+  const gefiltert = !!(suche.value || interpret || instrument.value || listeId);
   $('zuruecksetzen').hidden = !gefiltert;
   $('interpret-knopf').textContent = interpret === OHNE_INTERPRET ? '(ohne Interpret)' : interpret || 'Alle Interpreten';
   $('interpret-knopf').classList.toggle('aktiv', !!interpret);
   instrument.classList.toggle('aktiv', !!instrument.value);
-  sessionStorage.setItem('songbook-filter', JSON.stringify({ text: suche.value, interpret, instrument: instrument.value }));
+  sessionStorage.setItem('songbook-filter', JSON.stringify({ text: suche.value, interpret, instrument: instrument.value, liste: listeId }));
 }
 
 $('treffer').addEventListener('click', e => {
@@ -148,6 +158,8 @@ async function zeigeSong(song, nr) {
   medien.zeige(song);
   $('von').textContent = [song.interpret, song.komponist && song.komponist !== song.interpret ? `Musik: ${song.komponist}` : '', song.tonart]
     .filter(Boolean).join(' · ');
+  vonBasis = $('von').textContent;
+  zeigeListenPlatz();
   document.title = `${song.titel} – Songbook`;
   $('materialien').replaceChildren(...song.materialien.map((m, i) => {
     const b = document.createElement('button');
@@ -333,6 +345,22 @@ const neu = neuDialog({
 });
 $('neu-knopf').addEventListener('click', () => neu.neu());
 const medien = medienLeiste({ quelle: () => quelle, anmeldeKnopf: () => anmeldeKnopf() });
+// Stelle des offenen Songs in der ausgewählten Liste, z. B. „Lehrerband, Nr. 2“
+let vonBasis = '';
+function zeigeListenPlatz() {
+  const platz = offen && listen.stelleVon(offen.song.id);
+  $('von').textContent = vonBasis + (platz ? ` · ${listen.name()}, Nr. ${platz}` : '');
+}
+
+const listen = listenAnsicht({
+  quelle: () => quelle,
+  nachId: { get: id => index?.nachId.get(id) },       // Titel der Songs, sobald der Katalog da ist
+  aktuellerSong: () => offen?.song,
+  aktiveListe: () => listeId,
+  setzeAktive(id) { listeId = id; $('liste-wahl').value = id; filtern(); },
+  aktualisiere: () => { filtern(false); if (offen) zeigeListenPlatz(); },
+  oeffne: id => oeffne(id),
+});
 $('dazu').addEventListener('click', () => offen && neu.neu(offen.song));
 $('bearbeiten').addEventListener('click', () => offen && neu.bearbeite(offen.song, aktuell()));
 
@@ -491,6 +519,7 @@ async function start() {
       suche.value = f.text;
       interpret = f.interpret;
       instrument.value = f.instrument;
+      listeId = f.liste || '';
     }
     filtern();
     status(hinweis, { knopf: hinweis && !quelle.token?.() ? anmeldeKnopf() : null });
@@ -498,6 +527,8 @@ async function start() {
     $('neu-knopf').disabled = false;
     neu.wiederaufnehmen();
     await medien.lade();
+    await listen.lade();
+    filtern();
     navigator.storage?.persist?.();
   } catch (fehler) {
     console.error(fehler);

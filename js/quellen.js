@@ -9,7 +9,11 @@ export class AnmeldungNoetig extends Error {
 
 const KATALOG = 'Katalog/katalog.json';
 // Links zu YouTube/Spotify je Song; die einzige Datei unter Katalog/, die die App schreibt
-const MEDIEN = 'Katalog/medien.json';
+// Zusatzdateien unter Katalog/: Schlüssel je Eintrag, Änderungen werden zusammengeführt
+const ZUSATZ = {
+  medien: { datei: 'medien.json', kennung: 'medien', stand: 'songbook-medien', offen: 'songbook-medien-offen' },
+  listen: { datei: 'listen.json', kennung: 'listen', stand: 'songbook-listen', offen: 'songbook-listen-offen' },
+};
 
 export class LokalQuelle {
   name = 'lokal';
@@ -28,17 +32,22 @@ export class LokalQuelle {
     return { daten: JSON.parse(new TextDecoder().decode(await this.datei(KATALOG))), hinweis: '' };
   }
 
-  async medien() {
-    const antwort = await this.holen(this.basis + MEDIEN);
+  async zusatzLesen(a) {
+    const antwort = await this.holen(this.basis + 'Katalog/' + a.datei);
     return antwort.ok ? antwort.json() : {};
   }
 
-  async speichereMedien(schluessel, eintrag) {
-    const alle = { ...await this.medien(), [schluessel]: eintrag };
-    const antwort = await this.holen(this.basis + MEDIEN, { method: 'PUT', headers: { 'X-Songbook': '1' }, body: JSON.stringify(alle, null, 1) });
+  async zusatzSchreiben(a, schluessel, wert) {
+    const alle = { ...await this.zusatzLesen(a), [schluessel]: wert };
+    const antwort = await this.holen(this.basis + 'Katalog/' + a.datei, { method: 'PUT', headers: { 'X-Songbook': '1' }, body: JSON.stringify(alle, null, 1) });
     if (!antwort.ok) throw new Error(`Speichern fehlgeschlagen (${antwort.status}).`);
     return 'datei';
   }
+
+  medien() { return this.zusatzLesen(ZUSATZ.medien); }
+  speichereMedien(schluessel, eintrag) { return this.zusatzSchreiben(ZUSATZ.medien, schluessel, eintrag); }
+  listen() { return this.zusatzLesen(ZUSATZ.listen); }
+  speichereListe(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.listen, schluessel, wert); }
 
   // Dateien aus Songs/, auch solche, die katalog_bauen.py noch nicht aufgenommen hat
   async eigene() {
@@ -65,7 +74,6 @@ const API = 'https://www.googleapis.com/drive/v3/files';
 const RECHT = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 const HOCHLADEN = 'https://www.googleapis.com/upload/drive/v3/files';
 const EIGENE = 'songbook-eigene';
-const MEDIEN_STAND = 'songbook-medien', MEDIEN_OFFEN = 'songbook-medien-offen';
 const ORDNER = 'application/vnd.google-apps.folder';
 const kurz = s => { while (new TextEncoder().encode(s).length > 110) s = s.slice(0, -1); return s; };   // Grenze für appProperties
 const TOKEN = 'songbook-token', STAND = 'songbook-oauth';
@@ -242,50 +250,55 @@ export class DriveQuelle {
     return JSON.parse(this.speicher.getItem(schluessel) || '{}');
   }
 
-  async medienDatei() {
-    const p = new URLSearchParams({ q: "appProperties has { key='songbook' and value='medien' } and trashed=false", fields: 'files(id)' });
+  async zusatzDatei(a) {
+    const p = new URLSearchParams({ q: `appProperties has { key='songbook' and value='${a.kennung}' } and trashed=false`, fields: 'files(id)' });
     return (await (await this.api(API + '?' + p)).json()).files[0]?.id;
   }
 
   // Stand aus Drive, darüber die noch nicht hochgeladenen Änderungen dieses Geräts
-  async medien() {
+  async zusatzLesen(a) {
     try {
-      const id = await this.medienDatei();
+      const id = await this.zusatzDatei(a);
       const fern = id ? await (await this.api(`${API}/${encodeURIComponent(id)}?alt=media`)).json() : {};
-      const offen = this.lies(MEDIEN_OFFEN);
-      this.speicher.setItem(MEDIEN_STAND, JSON.stringify({ ...fern, ...offen }));
-      if (Object.keys(offen).length && this.darfSchreiben()) await this.ladeMedienHoch();
+      const offen = this.lies(a.offen);
+      this.speicher.setItem(a.stand, JSON.stringify({ ...fern, ...offen }));
+      if (Object.keys(offen).length && this.darfSchreiben()) await this.zusatzHochladen(a);
     } catch (fehler) {
-      console.warn('Links: gespeicherter Stand', fehler.message);
+      console.warn(`${a.kennung}: gespeicherter Stand`, fehler.message);
     }
-    return this.lies(MEDIEN_STAND);
+    return this.lies(a.stand);
   }
 
-  async speichereMedien(schluessel, eintrag) {
-    for (const ablage of [MEDIEN_STAND, MEDIEN_OFFEN]) {
-      this.speicher.setItem(ablage, JSON.stringify({ ...this.lies(ablage), [schluessel]: eintrag }));
+  async zusatzSchreiben(a, schluessel, wert) {
+    for (const ablage of [a.stand, a.offen]) {
+      this.speicher.setItem(ablage, JSON.stringify({ ...this.lies(ablage), [schluessel]: wert }));
     }
     if (!this.darfSchreiben()) return 'geraet';
-    await this.ladeMedienHoch();
+    await this.zusatzHochladen(a);
     return 'drive';
   }
 
   // erst neu lesen, damit Änderungen vom anderen Gerät erhalten bleiben
-  async ladeMedienHoch() {
-    const id = await this.medienDatei();
+  async zusatzHochladen(a) {
+    const id = await this.zusatzDatei(a);
     const fern = id ? await (await this.api(`${API}/${encodeURIComponent(id)}?alt=media`)).json() : {};
-    const offen = this.lies(MEDIEN_OFFEN);
+    const offen = this.lies(a.offen);
     const inhalt = JSON.stringify({ ...fern, ...offen }, null, 1);
     const typ = 'application/json';
     if (id) {
       await this.api(`${HOCHLADEN}/${encodeURIComponent(id)}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': typ }, body: inhalt });
     } else {
       const katalog = (await this.finde(await this.wurzel(), 'Katalog')).id;
-      await this.hochladen({ name: 'medien.json', parents: [katalog], appProperties: { songbook: 'medien' } }, inhalt, typ);
+      await this.hochladen({ name: a.datei, parents: [katalog], appProperties: { songbook: a.kennung } }, inhalt, typ);
     }
-    this.speicher.removeItem(MEDIEN_OFFEN);
-    this.speicher.setItem(MEDIEN_STAND, inhalt);
+    this.speicher.removeItem(a.offen);
+    this.speicher.setItem(a.stand, inhalt);
   }
+
+  medien() { return this.zusatzLesen(ZUSATZ.medien); }
+  speichereMedien(schluessel, eintrag) { return this.zusatzSchreiben(ZUSATZ.medien, schluessel, eintrag); }
+  listen() { return this.zusatzLesen(ZUSATZ.listen); }
+  speichereListe(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.listen, schluessel, wert); }
 
   async hochladen(meta, inhalt, typ) {
     const grenze = 'songbook-' + Date.now().toString(36);
