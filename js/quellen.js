@@ -250,15 +250,22 @@ export class DriveQuelle {
     return JSON.parse(this.speicher.getItem(schluessel) || '{}');
   }
 
+  // Die eigene Datei der App (an appProperties erkennbar). Liegt stattdessen eine von Hand abgelegte Datei
+  // mit diesem Namen im Katalog-Ordner (z. B. aus Google Drive für Desktop), wird sie gelesen, aber nicht
+  // verändert: beim ersten Ändern legt die App ihre eigene Datei an.
   async zusatzDatei(a) {
     const p = new URLSearchParams({ q: `appProperties has { key='songbook' and value='${a.kennung}' } and trashed=false`, fields: 'files(id)' });
-    return (await (await this.api(API + '?' + p)).json()).files[0]?.id;
+    const eigene = (await (await this.api(API + '?' + p)).json()).files[0];
+    if (eigene) return { id: eigene.id, eigen: true };
+    const katalog = await this.finde(await this.wurzel(), 'Katalog');
+    const von_hand = katalog && (await this.liste(katalog.id)).get(a.datei.normalize('NFC'));
+    return von_hand ? { id: von_hand.id, eigen: false } : { id: undefined, eigen: true };
   }
 
   // Stand aus Drive, darüber die noch nicht hochgeladenen Änderungen dieses Geräts
   async zusatzLesen(a) {
     try {
-      const id = await this.zusatzDatei(a);
+      const { id } = await this.zusatzDatei(a);
       const fern = id ? await (await this.api(`${API}/${encodeURIComponent(id)}?alt=media`)).json() : {};
       const offen = this.lies(a.offen);
       this.speicher.setItem(a.stand, JSON.stringify({ ...fern, ...offen }));
@@ -280,12 +287,12 @@ export class DriveQuelle {
 
   // erst neu lesen, damit Änderungen vom anderen Gerät erhalten bleiben
   async zusatzHochladen(a) {
-    const id = await this.zusatzDatei(a);
+    const { id, eigen } = await this.zusatzDatei(a);
     const fern = id ? await (await this.api(`${API}/${encodeURIComponent(id)}?alt=media`)).json() : {};
     const offen = this.lies(a.offen);
     const inhalt = JSON.stringify({ ...fern, ...offen }, null, 1);
     const typ = 'application/json';
-    if (id) {
+    if (id && eigen) {
       await this.api(`${HOCHLADEN}/${encodeURIComponent(id)}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': typ }, body: inhalt });
     } else {
       const katalog = (await this.finde(await this.wurzel(), 'Katalog')).id;

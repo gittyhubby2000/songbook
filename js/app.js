@@ -349,7 +349,8 @@ const medien = medienLeiste({ quelle: () => quelle, anmeldeKnopf: () => anmeldeK
 let vonBasis = '';
 function zeigeListenPlatz() {
   const platz = offen && listen.stelleVon(offen.song.id);
-  $('von').textContent = vonBasis + (platz ? ` · ${listen.name()}, Nr. ${platz}` : '');
+  const teil = platz ? `${listen.name()}, Nr. ${platz}` : '';
+  $('von').textContent = [vonBasis, teil].filter(Boolean).join(' · ');
 }
 
 const listen = listenAnsicht({
