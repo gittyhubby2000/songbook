@@ -202,3 +202,19 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
   .songkopf{flex-wrap:wrap}
   .werkzeug{width:100%;flex-wrap:wrap}
 }
+
+/* Akkord-Chart (*.chart.json) */
+.chart { padding: 8px 12px; max-width: 900px; margin: 0 auto; }
+.chart-titel { margin: 0 0 4px; }
+.chart-info { color: #555; margin-bottom: 6px; }
+.chart-form { color: #666; font-size: .9em; margin-bottom: 12px; }
+.chart-abschnitt { margin: 14px 0; }
+.chart-name { margin: 0 0 2px; font-size: 1em; }
+.chart-hinweis { color: #777; font-size: .85em; margin-bottom: 4px; }
+.chart-takte { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.chart-takt { border: 1px solid #bbb; border-radius: 4px; padding: 4px 6px; font-family: ui-monospace, Menlo, monospace; min-height: 1.6em; }
+.chart-quelle { color: #888; font-size: .8em; margin-top: 16px; }
+
+/* Link-Datei (.url) */
+.link-ansicht { padding: 16px 12px; }
+.link-adresse { color: #777; font-size: .85em; margin-top: 8px; word-break: break-all; }

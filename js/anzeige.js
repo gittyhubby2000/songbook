@@ -184,6 +184,61 @@ export function liedElement(dokument, optionen = {}) {
   return lied;
 }
 
+// Link-Datei (.url oder .webloc): Knopf zum Öffnen der Seite in einem neuen Tab
+function linkAnsicht(blatt, bytes) {
+  const text = new TextDecoder().decode(bytes);
+  const adresse = (text.match(/URL=(\S+)/) || text.match(/<string>(https?:[^<]+)<\/string>/) || [])[1];
+  const box = el('div', 'link-ansicht');
+  if (adresse && /^https?:\/\//.test(adresse)) {
+    const knopf = el('a', 'knopf', 'Seite öffnen');
+    knopf.href = adresse;
+    knopf.target = '_blank';
+    knopf.rel = 'noopener noreferrer';
+    box.append(knopf, el('div', 'link-adresse', adresse));
+  } else {
+    box.append(el('div', 'meldung', 'Kein gültiger Link in dieser Datei.'));
+  }
+  blatt.replaceChildren(box);
+  return { neu() {}, ende() {} };
+}
+
+// Akkord-Chart (*.chart.json): Abschnitte mit Takten, Takte durch „|“ getrennt
+function akkordchart(blatt, bytes, zustand) {
+  let daten = null;
+  try { daten = JSON.parse(new TextDecoder().decode(bytes)); } catch { daten = null; }
+  const male = () => {
+    const wurzel = el('div', 'chart');
+    if (!daten || !Array.isArray(daten.abschnitte)) {
+      wurzel.append(el('div', 'meldung', 'Diese Akkord-Datei lässt sich nicht lesen.'));
+    } else {
+      wurzel.append(el('h2', 'chart-titel', daten.titel || ''));
+      const info = [daten.interpret, daten.tonart && `Tonart ${daten.tonart}${daten.modus === 'minor' ? ' Moll' : ''}`,
+        daten.takt, daten.tempo].filter(Boolean).join(' · ');
+      if (info) wurzel.append(el('div', 'chart-info', info));
+      if (daten.form) wurzel.append(el('div', 'chart-form', daten.form));
+      for (const a of daten.abschnitte) {
+        const sektion = el('section', 'chart-abschnitt');
+        sektion.append(el('h3', 'chart-name', a.n || ''));
+        if (a.h) sektion.append(el('div', 'chart-hinweis', a.h));
+        const takte = el('div', 'chart-takte');
+        for (const takt of String(a.b || '').split('|')) {
+          if (takt.trim()) takte.append(el('div', 'chart-takt', takt.trim()));
+        }
+        sektion.append(takte);
+        wurzel.append(sektion);
+      }
+      if (daten.quelle) wurzel.append(el('div', 'chart-quelle', 'Quelle: ' + daten.quelle));
+    }
+    wurzel.style.fontSize = 16 * zustand.zoom + 'px';
+    blatt.replaceChildren(wurzel);
+  };
+  male();
+  return {
+    neu() { blatt.firstChild.style.fontSize = 16 * zustand.zoom + 'px'; },
+    ende() {},
+  };
+}
+
 function akkordtext(blatt, bytes, zustand, spiel) {
   const dokument = leseChordPro(new TextDecoder().decode(bytes));
   const male = () => {
@@ -258,7 +313,9 @@ export async function zeige(blatt, material, quelle, lebt, spiel = {}) {
   else if (material.art === 'bild') a = await bild(blatt, bytes, BILD_TYPEN[endung] || '', zustand, lebt);
   else if (material.art === 'musicxml') a = await musicxml(blatt, bytes, zustand, lebt, spiel);
   else if (material.art === 'akkorde-text') a = akkordtext(blatt, bytes, zustand, spiel);
-  else if (material.art === 'text' || material.art === 'chart') {
+  else if (material.art === 'chart') a = akkordchart(blatt, bytes, zustand);
+  else if (material.art === 'link') a = linkAnsicht(blatt, bytes);
+  else if (material.art === 'text') {
     const pre = el('pre', 'text', new TextDecoder().decode(bytes));
     blatt.replaceChildren(pre);
     a = { neu: () => { pre.style.fontSize = 15 * zustand.zoom + 'px'; }, ende() {} };
