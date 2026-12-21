@@ -22,6 +22,7 @@
         <h1>Songbook</h1>
         <span id="anzahl" class="leise" aria-live="polite">lädt …</span>
         <button id="neu-knopf" type="button" class="knopf" disabled>+ Neu</button>
+        <button id="einstellungen-knopf" type="button" class="knopf" aria-label="Einstellungen">⚙</button>
       </div>
       <input id="suche" type="search" placeholder="Titel, Interpret, Komponist" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Songs suchen">
       <div class="filter">
@@ -29,9 +30,19 @@
         <select id="instrument" class="knopf" aria-label="Instrument"><option value="">Alle Instrumente</option></select>
         <button id="zuruecksetzen" type="button" class="knopf" hidden aria-label="Suche und Filter zurücksetzen">✕</button>
       </div>
+      <div class="filter">
+        <select id="tonart-filter" class="knopf" aria-label="Tonart"><option value="">Alle Tonarten</option></select>
+        <select id="tempo-filter" class="knopf" aria-label="Tempo">
+          <option value="">Jedes Tempo</option><option value="langsam">Langsam (&lt; 90)</option><option value="mittel">Mittel (90–119)</option><option value="schnell">Schnell (≥ 120)</option>
+        </select>
+      </div>
       <div class="filter liste-kopf">
         <select id="liste-wahl" class="knopf" aria-label="Liste auswählen"><option value="">Alle Songs</option></select>
         <button id="listen-knopf" type="button" class="knopf">Listen bearbeiten</button>
+      </div>
+      <div id="liste-aktionen" class="filter" hidden>
+        <button id="offline-knopf" type="button" class="knopf" aria-label="Liste offline bereitstellen">⇩ Offline</button>
+        <button id="liste-export" type="button" class="knopf" aria-label="Liste als PDF">⤓ Liste als PDF</button>
       </div>
       <div id="status" class="status" hidden></div>
     </header>
@@ -47,12 +58,16 @@
         <div class="songtitel">
           <h2 id="titel"></h2>
           <div id="von" class="leise"></div>
+          <button id="notiz-zeile" type="button" class="notiz-zeile" hidden></button>
         </div>
         <div class="werkzeug">
+          <button id="vorher" type="button" class="knopf" aria-label="Vorheriger Song in der Liste" hidden>‹</button>
+          <button id="naechster" type="button" class="knopf" aria-label="Nächster Song in der Liste" hidden>›</button>
           <button id="kleiner" type="button" class="knopf" aria-label="Verkleinern">−</button>
           <button id="groesser" type="button" class="knopf" aria-label="Vergrößern">+</button>
           <button id="einpassen" type="button" class="knopf">Ganze Seite</button>
           <button id="herz" type="button" class="knopf" aria-pressed="false" aria-label="Favorit">♡</button>
+          <button id="notiz-knopf" type="button" class="knopf">✎ Notiz</button>
           <button id="dazu" type="button" class="knopf">+ Material</button>
           <button id="zu-liste" type="button" class="knopf">♪ Liste</button>
           <button id="medien-knopf" type="button" class="knopf" aria-expanded="false" aria-controls="medien">♫ Anhören</button>
@@ -80,6 +95,14 @@
         <div class="gruppe">
           <button id="rollen" type="button" class="knopf">▶ Mitrollen</button>
           <input id="tempo" type="range" min="5" max="120" step="1" aria-label="Tempo beim Mitrollen">
+          <button id="zweiseiten" type="button" class="knopf" aria-pressed="false" hidden>▯▯ 2 Seiten</button>
+          <button id="zeichnen" type="button" class="knopf" aria-pressed="false" hidden>✎ Zeichnen</button>
+          <span id="stifte" class="gruppe" hidden>
+            <button id="stift-art" type="button" class="knopf" data-art="stift" aria-label="Stift, Marker oder Radierer">Stift</button>
+            <select id="stift-farbe" class="knopf" aria-label="Farbe"><option value="rot">Rot</option><option value="blau">Blau</option><option value="schwarz">Schwarz</option><option value="gelb">Gelb</option></select>
+            <button id="stift-zurueck" type="button" class="knopf" aria-label="Letzten Strich zurücknehmen">↶</button>
+          </span>
+          <button id="hilfen-knopf" type="button" class="knopf">♩ Metronom</button>
           <button id="flagge" type="button" class="knopf" aria-pressed="false">⚐ Merken</button>
           <button id="exportieren" type="button" class="knopf" hidden>⤓ PDF</button>
           <button id="bearbeiten" type="button" class="knopf" hidden>Bearbeiten</button>
@@ -191,6 +214,69 @@
       <input id="listen-neu" type="text" placeholder="Neue Liste anlegen, Name eingeben, Enter" autocomplete="off" aria-label="Name der neuen Liste">
     </div>
     <p id="listen-meldung" class="status" hidden></p>
+  </div>
+</dialog>
+
+<dialog id="notiz" aria-labelledby="notiz-titel">
+  <div class="dialogkopf">
+    <h3 id="notiz-titel">Notiz</h3>
+    <button id="notiz-abbrechen" type="button" class="knopf">Abbrechen</button>
+    <button id="notiz-speichern" type="button" class="knopf haupt">Speichern</button>
+  </div>
+  <div class="neu-inhalt">
+    <p class="leise">Song: <strong id="notiz-song"></strong></p>
+    <label>Notiz <textarea id="notiz-text" rows="5" placeholder="z. B. Intro 2×, Capo 3, eine Strophe weniger"></textarea></label>
+    <div class="eingabe-zeile">
+      <label>Tonart <input id="notiz-tonart" type="text" placeholder="z. B. Am" autocomplete="off" autocapitalize="off" size="6"></label>
+      <label>Tempo (BPM) <input id="notiz-bpm" type="number" min="30" max="300" inputmode="numeric"></label>
+    </div>
+    <p class="leise">Tonart und Tempo erscheinen in der Suche („Alle Tonarten“, „Jedes Tempo“).</p>
+  </div>
+</dialog>
+
+<dialog id="hilfen" aria-labelledby="hilfen-titel">
+  <div class="dialogkopf">
+    <h3 id="hilfen-titel">Metronom und Stimmton</h3>
+    <button id="hilfen-fertig" type="button" class="knopf haupt">Fertig</button>
+  </div>
+  <div class="neu-inhalt">
+    <div class="metronom">
+      <div id="metro-anzeige" class="metro-anzeige" aria-live="off">♩</div>
+      <div class="eingabe-zeile">
+        <button id="metro-minus" type="button" class="knopf" aria-label="Langsamer">−</button>
+        <strong id="metro-bpm">100</strong> <span class="leise">BPM</span>
+        <button id="metro-plus" type="button" class="knopf" aria-label="Schneller">+</button>
+        <input id="metro-regler" type="range" min="30" max="240" step="1" aria-label="Tempo">
+      </div>
+      <div class="eingabe-zeile">
+        <label>Takt <select id="metro-takt" class="knopf"><option value="2">2/4</option><option value="3">3/4</option><option value="4" selected>4/4</option><option value="6">6/8</option></select></label>
+        <button id="metro-tippen" type="button" class="knopf">Tippen</button>
+        <button id="metro-start" type="button" class="knopf haupt">▶ Start</button>
+      </div>
+    </div>
+    <h4>Stimmton</h4>
+    <div id="stimmton" class="eingabe-zeile"></div>
+  </div>
+</dialog>
+
+<dialog id="einstellungen" aria-labelledby="einstellungen-titel">
+  <div class="dialogkopf">
+    <h3 id="einstellungen-titel">Einstellungen</h3>
+    <button id="einstellungen-fertig" type="button" class="knopf haupt">Fertig</button>
+  </div>
+  <div class="neu-inhalt">
+    <h4>Darstellung</h4>
+    <label>Farbschema <select id="thema" class="knopf"><option value="auto">Automatisch</option><option value="hell">Hell</option><option value="dunkel">Dunkel</option></select></label>
+    <label class="listen-zeile"><input id="noten-dunkel" type="checkbox"> <span>Notenblätter im Dunkelmodus umkehren (weiß auf schwarz)</span></label>
+    <h4>Offline</h4>
+    <label class="listen-zeile"><input id="auto-offline" type="checkbox"> <span>Favoriten und die zuletzt benutzte Liste automatisch offline halten</span></label>
+    <p id="speicher-info" class="leise"></p>
+    <div class="stapel">
+      <button id="speicher-liste" type="button" class="knopf" hidden></button>
+      <button id="speicher-alles" type="button" class="knopf">Alle Offline-Dateien von diesem Gerät löschen</button>
+    </div>
+    <p class="leise">Gelöscht wird nur die Kopie auf diesem Gerät. Die Noten bleiben in Google Drive und werden beim nächsten Öffnen wieder geladen. Der automatische Abgleich lädt Favoriten sonst wieder neu.</p>
+    <p id="einstellungen-meldung" class="status" hidden></p>
   </div>
 </dialog>
 

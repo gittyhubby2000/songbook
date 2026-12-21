@@ -3,7 +3,7 @@
 //  Text/Akkorde/Tabs -> A4 aus Schrift und Linien, aktuelle Tonart, möglichst auf einer Seite
 //  MusicXML       -> neu auf A4-Seiten gesetzt (mit Transposition), 200 dpi
 //  Fotos          -> eine A4-Seite je Bild, hoch oder quer
-import { Seite, A4, seiteAusBild, seitenAusLied, schreibePdf } from './druck.js';
+import { Seite, A4, seiteAusBild, seitenAusLied, schreibePdf, weite } from './druck.js';
 import { leseChordPro } from './akkorde.js';
 import { dateiName } from './ablage.js';
 import { ladeOsmd, musicXmlText, BILD_TYPEN } from './anzeige.js';
@@ -114,6 +114,44 @@ async function baue(song, materialien, kontext, melde) {
   return schreibePdf(seiten.length ? seiten : [new Seite(...A4)]);
 }
 
+// Übersichtsseiten einer Liste: Nr., Titel, Interpret, Tonart, Tempo, Seite im PDF, darunter ggf. die Notiz
+const kuerze = (text, breite, groesse) => {
+  let t = text || '';
+  while (t && weite(t, groesse) > breite) t = t.slice(0, -1);
+  return t.length < (text || '').length ? t.trimEnd() + '…' : t;
+};
+export function uebersichtsSeiten(titel, zeilen, datum) {
+  const seiten = [];
+  let s = null, y = 0;
+  const neueSeite = erste => {
+    s = new Seite(...A4);
+    seiten.push(s);
+    y = 56;
+    if (erste) {
+      s.text(44, y, titel, { groesse: 20, schrift: 'F2' });
+      s.text(44, y + 18, `${zeilen.length} Songs · ${datum}`, { groesse: 10, grau: 0.4 });
+      y += 44;
+    }
+    for (const [x, t] of [[44, 'Nr.'], [72, 'Titel'], [290, 'Interpret'], [440, 'Tonart'], [488, 'BPM'], [528, 'Seite']]) s.text(x, y, t, { groesse: 9, schrift: 'F2', grau: 0.4 });
+    y += 8;
+  };
+  neueSeite(true);
+  for (const z of zeilen) {
+    const hoehe = z.notiz ? 31 : 19;
+    if (y + hoehe > A4[1] - 50) neueSeite(false);
+    y += 15;
+    s.text(44, y, String(z.nr), { groesse: 11 });
+    s.text(72, y, kuerze(z.titel, 212, 11), { groesse: 11, schrift: 'F2' });
+    s.text(290, y, kuerze(z.interpret, 142, 10), { groesse: 10 });
+    s.text(440, y, z.tonart || '', { groesse: 10 });
+    s.text(488, y, z.bpm ? String(z.bpm) : '', { groesse: 10 });
+    s.text(528, y, z.seite ? String(z.seite) : '', { groesse: 10 });
+    if (z.notiz) { y += 11; s.text(72, y, kuerze(z.notiz.replace(/\s+/g, ' '), 460, 8.5), { groesse: 8.5, schrift: 'F3', grau: 0.35 }); }
+    y += 4;
+  }
+  return seiten;
+}
+
 export function exportDialog() {
   const dialog = $('export');
   let auftrag = null, lauf = 0;
@@ -139,6 +177,41 @@ export function exportDialog() {
     }
   }
 
+  async function erstelleListe(mitNoten) {
+    const nr = ++lauf, { liste } = auftrag;
+    $('export-wahl').hidden = true;
+    status('Erstellt das PDF …');
+    try {
+      const teile = [];                                               // je Song: { zeile, seiten }
+      for (const [i, song] of liste.songs.entries()) {
+        const info = liste.info(song), zeile = { nr: i + 1, titel: song.titel, interpret: song.interpret || song.komponist || '', ...info };
+        let seiten = [];
+        const m = mitNoten && liste.waehle(song);
+        if (m) {
+          status(`Erstellt das PDF … ${i + 1} von ${liste.songs.length}: ${song.titel}`);
+          try { seiten = await seitenFuer(song, m, liste.kontext, () => {}); } catch (f) { console.warn(song.titel, f); }
+        }
+        teile.push({ zeile, seiten });
+        if (nr !== lauf) return;
+      }
+      const zeilenFuer = start => {
+        let s = start;
+        return teile.map(t => { const z = { ...t.zeile, seite: t.seiten.length ? s : '' }; s += t.seiten.length; return z; });
+      };
+      const datum = new Date().toLocaleDateString('de-DE');
+      const anzahl = uebersichtsSeiten(liste.name, zeilenFuer(1), datum).length;
+      const seiten = [...uebersichtsSeiten(liste.name, zeilenFuer(anzahl + 1), datum), ...teile.flatMap(t => t.seiten)];
+      const pdf = schreibePdf(seiten);
+      if (nr !== lauf) return;
+      auftrag.datei = new File([pdf], dateiName(liste.name) + '.pdf', { type: 'application/pdf' });
+      status(`Fertig: ${auftrag.datei.name} (${seiten.length} Seiten)`);
+      $('export-speichern').hidden = false;
+    } catch (fehler) {
+      console.error(fehler);
+      if (nr === lauf) status(fehler.message, true);
+    }
+  }
+
   // Auf dem iPad über „Teilen“ (dort z. B. „In Dateien sichern“), sonst als Download
   $('export-speichern').addEventListener('click', async () => {
     const datei = auftrag.datei;
@@ -154,15 +227,29 @@ export function exportDialog() {
     dialog.close();
   });
   $('export-dieser').addEventListener('click', () => {
+    if (auftrag.liste) return erstelleListe(false);
     const m = auftrag.material;
     erstelle([m], `${auftrag.song.titel} - ${reiterName(m)}`);
   });
-  $('export-alle').addEventListener('click', () => erstelle(auftrag.song.materialien.filter(exportierbar), auftrag.song.titel));
+  $('export-alle').addEventListener('click', () => auftrag.liste ? erstelleListe(true) : erstelle(auftrag.song.materialien.filter(exportierbar), auftrag.song.titel));
   $('export-schliessen').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => { lauf++; });
 
   return {
+    // liste: { name, songs, info(song) -> { tonart, bpm, notiz }, waehle(song) -> Material | null, kontext }
+    oeffneListe(liste) {
+      auftrag = { liste };
+      $('export-titel').textContent = `Liste „${liste.name}“ als PDF`;
+      $('export-speichern').hidden = true;
+      $('export-wahl').hidden = false;
+      $('export-dieser').textContent = `Nur Übersicht (${liste.songs.length} Songs)`;
+      $('export-alle').hidden = false;
+      $('export-alle').textContent = 'Übersicht mit Noten (je Song das wichtigste Blatt)';
+      status('');
+      dialog.showModal();
+    },
     oeffne(song, material, kontext) {
+      $('export-titel').textContent = 'Als PDF exportieren';
       auftrag = { song, material, kontext };
       const alle = song.materialien.filter(exportierbar).length;
       $('export-speichern').hidden = true;

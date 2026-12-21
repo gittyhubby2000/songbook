@@ -1,4 +1,4 @@
-import { baueIndex, filtere, norm, passtInstrument, OHNE_INTERPRET } from './suche.js';
+import { baueIndex, filtere, norm, passtInstrument, normTonart, OHNE_INTERPRET } from './suche.js';
 import { LokalQuelle, DriveQuelle, AnmeldungNoetig } from './quellen.js';
 import { VirtuelleListe, zeilenText } from './vliste.js';
 import { zeige, liedElement } from './anzeige.js';
@@ -9,7 +9,11 @@ import { medienLeiste } from './leiste.js';
 import { Spieler, KLAENGE } from './klang.js';
 import { exportDialog, exportierbar } from './export.js';
 import { tonartName } from './akkorde.js';
-import { listenAnsicht } from './listenansicht.js';
+import { listenAnsicht, ZULETZT } from './listenansicht.js';
+import * as einst_ from './einstellungen.js';
+import { Metronom, tippTempo, STIMMTOENE } from './metronom.js';
+import { striche, mitStrichen, FARBEN } from './anmerkung.js';
+import { offlineMaterialien, ladeOffline } from './offline.js';
 
 const $ = id => document.getElementById(id);
 const app = $('app'), blatt = $('blatt'), suche = $('suche'), instrument = $('instrument');
@@ -25,6 +29,11 @@ const mkey = m => m.datei || m.id;
 const geflaggt = (song, m) => (flaggen[song.id] || []).includes(mkey(m));
 const reihenfolge = song => song.materialien.map((m, i) => i).sort((x, y) =>
   Number(geflaggt(song, song.materialien[y])) - Number(geflaggt(song, song.materialien[x])) || x - y);
+let notizen = {};          // songId -> { text, tonart, bpm }
+let anmerk = {};           // songId -> Anmerkungen (siehe anmerkung.js)
+let einst = einst_.lade();
+einst_.wendeAn(einst);
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => einst_.wendeAn(einst));
 let lauf = 0;              // zählt Ladevorgänge, veraltete werden verworfen
 
 // ---------- Liste ----------
@@ -35,7 +44,7 @@ const songListe = new VirtuelleListe($('treffer'), 58, (song, b) => {
 });
 
 function filtern(nachOben = true) {
-  treffer = filtere(index, { text: suche.value, interpret, instrument: instrument.value });
+  treffer = filtere(index, { text: suche.value, interpret, instrument: instrument.value, tonart: $('tonart-filter').value, tempo: $('tempo-filter').value });
   if (listeId) {
     // in einer Liste: nur ihre Songs, in ihrer Reihenfolge (Suche und Filter gelten weiter)
     const reihe = new Map(listen.songsDerListe().map((id, i) => [id, i]));
@@ -46,12 +55,15 @@ function filtern(nachOben = true) {
   $('anzahl').textContent = listeId
     ? `${treffer.length.toLocaleString('de')} in „${listen.name()}“`
     : `${treffer.length.toLocaleString('de')} Songs`;
-  const gefiltert = !!(suche.value || interpret || instrument.value || listeId);
+  const gefiltert = !!(suche.value || interpret || instrument.value || listeId || $('tonart-filter').value || $('tempo-filter').value);
   $('zuruecksetzen').hidden = !gefiltert;
+  $('liste-aktionen').hidden = !listeId;
+  $('offline-knopf').hidden = quelle?.name === 'lokal';
+  zeigeNachbarn();
   $('interpret-knopf').textContent = interpret === OHNE_INTERPRET ? '(ohne Interpret)' : interpret || 'Alle Interpreten';
   $('interpret-knopf').classList.toggle('aktiv', !!interpret);
   instrument.classList.toggle('aktiv', !!instrument.value);
-  sessionStorage.setItem('songbook-filter', JSON.stringify({ text: suche.value, interpret, instrument: instrument.value, liste: listeId }));
+  sessionStorage.setItem('songbook-filter', JSON.stringify({ text: suche.value, interpret, instrument: instrument.value, liste: listeId, tonart: $('tonart-filter').value, tempo: $('tempo-filter').value }));
 }
 
 $('treffer').addEventListener('click', e => {
@@ -60,9 +72,13 @@ $('treffer').addEventListener('click', e => {
 });
 suche.addEventListener('input', () => filtern());
 instrument.addEventListener('change', () => filtern());
+$('tonart-filter').addEventListener('change', () => filtern());
+$('tempo-filter').addEventListener('change', () => filtern());
 $('zuruecksetzen').addEventListener('click', () => {
   suche.value = '';
   instrument.value = '';
+  $('tonart-filter').value = '';
+  $('tempo-filter').value = '';
   interpret = '';
   filtern();
 });
@@ -197,6 +213,11 @@ async function zeigeSong(song, nr) {
   vonBasis = $('von').textContent;
   zeigeListenPlatz();
   document.title = `${song.titel} – Songbook`;
+  zuletztListe = einst_.merkeZuletzt(zuletztListe, song.id);
+  einst_.zuletztSchreiben(zuletztListe);
+  zeigeNotizZeile();
+  zeigeNachbarn();
+  rueckgaengigStapel = [];
   zeichneReiter(song, nr);
   aktualisiereHerz();
   songListe.male(true);
@@ -213,9 +234,14 @@ async function zeigeSong(song, nr) {
   $('bearbeiten').hidden = !(material.art === 'akkorde-text' && (quelle.name === 'lokal' || material.bearbeitbar));
   rollen.tempo = $('tempo').valueAsNumber = spiel.songs[material.datei]?.tempo || spiel.tempo || 25;
   try {
-    const a = await zeige(blatt, material, quelle, lebt, spielOptionen(material));
+    const a = await zeige(blatt, material, quelle, lebt, { ...spielOptionen(material), zwei: einst.zwei, anmerkung: anmerkungsApi(song, material) });
     if (lebt()) {
       anzeige = a;
+      $('zeichnen').setAttribute('aria-pressed', 'false');
+      $('stifte').hidden = true;
+      $('zeichnen').hidden = !a?.zeichnen;
+      $('zweiseiten').hidden = material.art !== 'pdf';
+      $('zweiseiten').setAttribute('aria-pressed', !!einst.zwei);
       spielleiste();
       abspielLeiste();
     } else a?.ende();
@@ -340,6 +366,7 @@ function neuerIndex() {
   instrument.length = 1;
   instrument.querySelectorAll('optgroup').forEach(g => g.remove());
   fuelleInstrumente();
+  baueExtra();
 }
 
 const neu = neuDialog({
@@ -380,7 +407,13 @@ const listen = listenAnsicht({
   nachId: { get: id => index?.nachId.get(id) },       // Titel der Songs, sobald der Katalog da ist
   aktuellerSong: () => offen?.song,
   aktiveListe: () => listeId,
-  setzeAktive(id) { listeId = id; $('liste-wahl').value = id; filtern(); },
+  setzeAktive(id) {
+    listeId = id;
+    $('liste-wahl').value = id;
+    if (id && id !== ZULETZT) localStorage.setItem('songbook-letzte-liste', id);
+    filtern();
+  },
+  zuletztIds: () => zuletztListe,
   aktualisiere: () => { filtern(false); if (offen) { zeigeListenPlatz(); aktualisiereHerz(); } },
   oeffne: id => oeffne(id),
 });
@@ -397,6 +430,265 @@ $('flagge').addEventListener('click', () => {
   flaggen = { ...flaggen, [song.id]: neu };
   zeichneReiter(song, nr);
   quelle.speichereFlaggen(song.id, neu).catch(f => { console.error(f); status('Merken nicht gespeichert: ' + f.message, { fehler: true }); });
+});
+
+// ---------- Zuletzt geöffnet, Nachbarn in der Liste (Setlist) ----------
+let zuletztListe = einst_.zuletztLesen();
+
+function zeigeNachbarn() {
+  const mitListe = !!listeId && !!offen;
+  const nr = mitListe ? treffer.findIndex(s => s.id === offen.song.id) : -1;
+  $('vorher').hidden = $('naechster').hidden = !mitListe || nr < 0;
+  $('vorher').disabled = nr <= 0;
+  $('naechster').disabled = nr < 0 || nr >= treffer.length - 1;
+}
+function gehe(schritt) {
+  if (!offen) return;
+  const nr = treffer.findIndex(s => s.id === offen.song.id);
+  const ziel = treffer[nr + schritt];
+  if (nr < 0 || !ziel) return;
+  oeffne(ziel.id);
+  songListe.zeige(nr + schritt);
+}
+$('vorher').addEventListener('click', () => gehe(-1));
+$('naechster').addEventListener('click', () => gehe(1));
+document.addEventListener('keydown', e => {
+  if (!e.altKey || e.metaKey || e.ctrlKey || document.querySelector('dialog[open]') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  gehe(e.key === 'ArrowRight' ? 1 : -1);
+});
+
+// ---------- Notizen (mit Tonart und Tempo) ----------
+function zeigeNotizZeile() {
+  const n = offen && notizen[offen.song.id];
+  const teile = n ? [n.text, n.tonart && `Tonart ${n.tonart}`, n.bpm && `${n.bpm} BPM`].filter(Boolean) : [];
+  $('notiz-zeile').hidden = !teile.length;
+  $('notiz-zeile').textContent = '✎ ' + teile.join(' · ');
+  $('notiz-knopf').classList.toggle('hat', !!teile.length);
+}
+function notizOeffnen() {
+  if (!offen) return;
+  const n = notizen[offen.song.id] || {};
+  $('notiz-song').textContent = offen.song.titel;
+  $('notiz-text').value = n.text || '';
+  $('notiz-tonart').value = n.tonart || '';
+  $('notiz-bpm').value = n.bpm || '';
+  $('notiz').showModal();
+}
+$('notiz-knopf').addEventListener('click', notizOeffnen);
+$('notiz-zeile').addEventListener('click', notizOeffnen);
+$('notiz-abbrechen').addEventListener('click', () => $('notiz').close());
+$('notiz-speichern').addEventListener('click', () => {
+  const song = offen.song;
+  const bpm = Math.round($('notiz-bpm').valueAsNumber) || 0;
+  const eintrag = { text: $('notiz-text').value.trim(), tonart: $('notiz-tonart').value.trim().slice(0, 12), bpm: bpm >= 30 && bpm <= 300 ? bpm : 0 };
+  const leer = !eintrag.text && !eintrag.tonart && !eintrag.bpm;
+  notizen = { ...notizen, [song.id]: leer ? null : eintrag };
+  baueExtra();
+  $('notiz').close();
+  zeigeNotizZeile();
+  filtern(false);
+  quelle.speichereNotiz(song.id, leer ? null : eintrag).catch(f => { console.error(f); status('Notiz nicht gespeichert: ' + f.message, { fehler: true }); });
+});
+
+// Tonart/Tempo aus Notizen in die Suche einbeziehen; Auswahl der Tonarten neu füllen
+function baueExtra() {
+  index.extra = new Map(Object.entries(notizen).filter(([, n]) => n && (n.tonart || n.bpm)).map(([id, n]) => [id, n]));
+  const alle = new Map(index.tonarten);
+  for (const n of index.extra.values()) { const t = normTonart(n.tonart); if (t && !alle.has(t)) alle.set(t, 0); }
+  const sel = $('tonart-filter'), jetzt = sel.value;
+  sel.replaceChildren(new Option('Alle Tonarten', ''), ...[...alle.keys()].sort((a, b) => a.localeCompare(b)).map(t => new Option(t, t)));
+  sel.value = alle.has(jetzt) ? jetzt : '';
+}
+
+// ---------- Anmerkungen mit dem Stift ----------
+const stift = { art: 'stift', farbe: FARBEN.rot, dicke: 2.2 };
+let rueckgaengigStapel = [], anmerkTimer = {};
+function anmerkungsApi(song, m) {
+  if (m.art !== 'pdf') return null;
+  const k = mkey(m);
+  return {
+    striche: n => striche(anmerk[song.id], k, n),
+    werkzeug: () => stift,
+    merke: e => rueckgaengigStapel.push(e),
+    geaendert(n, liste) {
+      anmerk = { ...anmerk, [song.id]: mitStrichen(anmerk[song.id], k, n, liste) };
+      clearTimeout(anmerkTimer[song.id]);
+      anmerkTimer[song.id] = setTimeout(() => {
+        const wert = Object.keys(anmerk[song.id] || {}).length ? anmerk[song.id] : null;
+        quelle.speichereAnmerkung(song.id, wert).catch(f => { console.error(f); status('Anmerkung nicht gespeichert: ' + f.message, { fehler: true }); });
+      }, 1200);
+    },
+  };
+}
+$('zeichnen').addEventListener('click', () => {
+  const an = $('zeichnen').getAttribute('aria-pressed') !== 'true';
+  $('zeichnen').setAttribute('aria-pressed', an);
+  $('stifte').hidden = !an;
+  anzeige?.zeichnen?.an(an);
+});
+const ARTEN = [['stift', 'Stift'], ['marker', 'Marker'], ['radierer', 'Radierer']];
+$('stift-art').addEventListener('click', () => {
+  const i = (ARTEN.findIndex(([a]) => a === stift.art) + 1) % ARTEN.length;
+  stift.art = ARTEN[i][0];
+  $('stift-art').textContent = ARTEN[i][1];
+  $('stift-farbe').hidden = stift.art === 'radierer';
+});
+$('stift-farbe').addEventListener('change', () => { stift.farbe = FARBEN[$('stift-farbe').value]; });
+$('stift-zurueck').addEventListener('click', () => {
+  while (rueckgaengigStapel.length) if (rueckgaengigStapel.pop().zurueck()) return;
+});
+$('zweiseiten').addEventListener('click', () => {
+  einst = { ...einst, zwei: !einst.zwei };
+  einst_.speichere(einst);
+  $('zweiseiten').setAttribute('aria-pressed', einst.zwei);
+  anzeige?.zweiSeiten?.(einst.zwei);
+});
+
+// ---------- Metronom und Stimmton ----------
+const metro = new Metronom();
+let tippZeiten = [];
+function metroBpm(bpm) {
+  metro.bpm = Math.max(30, Math.min(240, Math.round(bpm)));
+  $('metro-bpm').textContent = metro.bpm;
+  $('metro-regler').value = metro.bpm;
+}
+metro.beiSchlag = nr => {
+  const a = $('metro-anzeige');
+  a.classList.add('schlag');
+  a.classList.toggle('betont', nr === 0);
+  setTimeout(() => a.classList.remove('schlag'), 90);
+};
+$('hilfen-knopf').addEventListener('click', () => {
+  const n = offen && notizen[offen.song.id];
+  if (!metro.laeuft) metroBpm((n && n.bpm) || offen?.song.bpm || Number(localStorage.getItem('songbook-metronom')) || metro.bpm);
+  $('hilfen').showModal();
+});
+$('metro-minus').addEventListener('click', () => metroBpm(metro.bpm - 1));
+$('metro-plus').addEventListener('click', () => metroBpm(metro.bpm + 1));
+$('metro-regler').addEventListener('input', () => metroBpm($('metro-regler').valueAsNumber));
+$('metro-takt').addEventListener('change', () => { metro.schlaege = Number($('metro-takt').value); });
+$('metro-tippen').addEventListener('click', () => {
+  tippZeiten.push(performance.now());
+  const b = tippTempo(tippZeiten);
+  if (b) metroBpm(b);
+});
+$('metro-start').addEventListener('click', () => {
+  if (metro.laeuft) { metro.stopp(); $('metro-start').textContent = '▶ Start'; }
+  else { metro.start(); $('metro-start').textContent = '■ Stopp'; localStorage.setItem('songbook-metronom', metro.bpm); }
+});
+const tonKnoepfe = STIMMTOENE.map(([name, midi]) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'knopf';
+  b.textContent = name;
+  b.setAttribute('aria-pressed', 'false');
+  b.addEventListener('click', () => {
+    const an = b.getAttribute('aria-pressed') !== 'true';
+    tonKnoepfe.forEach(k => k.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', an);
+    metro.ton(an ? midi : null);
+  });
+  $('stimmton').append(b);
+  return b;
+});
+$('hilfen').addEventListener('close', () => {
+  metro.stopp();
+  metro.tonAus();
+  $('metro-start').textContent = '▶ Start';
+  tonKnoepfe.forEach(k => k.setAttribute('aria-pressed', 'false'));
+});
+$('hilfen-fertig').addEventListener('click', () => $('hilfen').close());
+
+// ---------- Liste als PDF ----------
+$('liste-export').addEventListener('click', () => {
+  const songs = listen.songsDerListe().map(id => index.nachId.get(id)).filter(Boolean);
+  if (!songs.length) return status('Diese Liste ist leer.');
+  ausgabe.oeffneListe({
+    name: listen.name() || 'Liste', songs, kontext: { quelle, optionen: spielOptionen },
+    info: s => { const n = notizen[s.id] || {}; return { tonart: n.tonart || s.tonart || '', bpm: n.bpm || s.bpm || '', notiz: n.text || '' }; },
+    waehle: s => { const m = reihenfolge(s).map(i => s.materialien[i]).filter(x => x.vorhanden && exportierbar(x)); return m.find(x => x.art === 'pdf') || m[0] || null; },
+  });
+});
+
+// ---------- Offline: Liste laden, automatisch halten, wieder löschen ----------
+async function offlineLaden(songs, { stumm = false, knopf = null } = {}) {
+  const dateien = offlineMaterialien(songs);
+  if (!dateien.length) { if (!stumm) status('Nichts zum Laden.'); return null; }
+  const lauf = offlineLauf = { abbruch: false };
+  const zeige_ = t => { if (knopf) knopf.textContent = t; };
+  zeige_(`⇩ 0/${dateien.length} (Stopp)`);
+  const r = await ladeOffline(dateien, m => quelle.datei(m.datei, m.driveId), {
+    parallel: stumm ? 2 : 3,
+    fortschritt: (n, g) => zeige_(`⇩ ${n}/${g} (Stopp)`),
+    abbrechen: () => lauf.abbruch,
+  });
+  offlineLauf = null;
+  zeige_('⇩ Offline');
+  return r;
+}
+async function autoOffline() {
+  if (!einst.autoOffline || quelle?.name !== 'drive' || !quelle.token?.() || !einst_.abgleichFaellig() || offlineLauf) return;
+  const ids = new Set([...listen.favoriten(), ...listen.songsVon(listeId && listeId !== ZULETZT ? listeId : (localStorage.getItem('songbook-letzte-liste') || ''))]);
+  const songs = [...ids].map(id => index.nachId.get(id)).filter(Boolean);
+  if (!songs.length) return;
+  const r = await offlineLaden(songs, { stumm: true });
+  if (r && !r.abgebrochen && !r.fehler.length) einst_.abgleichMerken();
+}
+
+// ---------- Einstellungen ----------
+async function speicherInfo() {
+  const teile = [];
+  if (quelle?.name === 'drive') {
+    teile.push(`${(await quelle.zwischengespeichert()).toLocaleString('de')} Dateien offline auf diesem Gerät`);
+    const s = await navigator.storage?.estimate?.();
+    if (s?.usage) teile.push(`Speicher der App: ${(s.usage / 1048576).toFixed(0)} MB`);
+  } else teile.push('Lokaler Server: Es wird nichts auf dem Gerät zwischengespeichert.');
+  $('speicher-info').textContent = teile.join(' · ');
+  const l = listeId && listeId !== '' ? listen.name() : '';
+  $('speicher-liste').hidden = !l || quelle?.name !== 'drive';
+  $('speicher-liste').textContent = `Liste „${l}“ offline entfernen`;
+  for (const k of ['speicher-liste', 'speicher-alles']) $(k).disabled = quelle?.name !== 'drive';
+}
+function einstellungenMeldung(text) { const m = $('einstellungen-meldung'); m.hidden = !text; m.textContent = text; }
+$('einstellungen-knopf').addEventListener('click', async () => {
+  $('thema').value = einst.thema;
+  $('noten-dunkel').checked = einst.notenDunkel;
+  $('auto-offline').checked = einst.autoOffline;
+  einstellungenMeldung('');
+  $('einstellungen').showModal();
+  speicherInfo();
+});
+const aendereEinst = teil => { einst = { ...einst, ...teil }; einst_.speichere(einst); einst_.wendeAn(einst); };
+$('thema').addEventListener('change', () => aendereEinst({ thema: $('thema').value }));
+$('noten-dunkel').addEventListener('change', () => aendereEinst({ notenDunkel: $('noten-dunkel').checked }));
+$('auto-offline').addEventListener('change', () => { aendereEinst({ autoOffline: $('auto-offline').checked }); if (einst.autoOffline) { einst_.abgleichZuruecksetzen(); autoOffline(); } });
+$('speicher-liste').addEventListener('click', async () => {
+  const songs = listen.songsDerListe().map(id => index.nachId.get(id)).filter(Boolean);
+  const n = await quelle.vergiss(offlineMaterialien(songs).map(m => m.datei));
+  einstellungenMeldung(`${n} Dateien dieser Liste vom Gerät entfernt. In Google Drive ist alles noch da.`);
+  speicherInfo();
+});
+$('speicher-alles').addEventListener('click', async () => {
+  if (!confirm('Alle gespeicherten Noten von diesem Gerät löschen? Sie bleiben in Google Drive und werden beim Öffnen wieder geladen.')) return;
+  const n = await quelle.vergissAlles();
+  einst_.abgleichZuruecksetzen();
+  einstellungenMeldung(`${n} Dateien vom Gerät entfernt. In Google Drive ist alles noch da.`);
+  speicherInfo();
+});
+$('einstellungen-fertig').addEventListener('click', () => $('einstellungen').close());
+
+let offlineLauf = null;
+$('offline-knopf').addEventListener('click', async () => {
+  if (offlineLauf) { offlineLauf.abbruch = true; return; }
+  const songs = listen.songsDerListe().map(id => index.nachId.get(id)).filter(Boolean);
+  const r = await offlineLaden(songs, { knopf: $('offline-knopf') });
+  if (!r) return;
+  const mb = (r.bytes / 1048576).toFixed(0);
+  const kopf = r.abgebrochen ? `Abgebrochen nach ${r.fertig} von ${r.gesamt}`
+    : r.fehler.length ? `${r.fertig - r.fehler.length} von ${r.gesamt} geladen, ${r.fehler.length} fehlgeschlagen`
+    : `Alles geladen: ${r.gesamt} Dateien (${mb} MB)`;
+  status(kopf + (r.fehler[0] ? ` – z. B. ${r.fehler[0].text}` : '') + '.', { fehler: r.fehler.length > 0 });
 });
 $('dazu').addEventListener('click', () => offen && neu.neu(offen.song));
 $('bearbeiten').addEventListener('click', () => offen && neu.bearbeite(offen.song, aktuell()));
@@ -551,12 +843,15 @@ async function start() {
     katalog = fuegeEin(daten, await quelle.eigene());
     index = baueIndex(katalog);
     fuelleInstrumente();
+    baueExtra();
     const f = JSON.parse(sessionStorage.getItem('songbook-filter') || 'null');
     if (f) {
       suche.value = f.text;
       interpret = f.interpret;
       instrument.value = f.instrument;
       listeId = f.liste || '';
+      $('tonart-filter').dataset.vorher = f.tonart || '';
+      $('tempo-filter').value = f.tempo || '';
     }
     filtern();
     status(hinweis, { knopf: hinweis && !quelle.token?.() ? anmeldeKnopf() : null });
@@ -566,8 +861,13 @@ async function start() {
     await medien.lade();
     await listen.lade();
     flaggen = await quelle.flaggen();
+    notizen = await quelle.notizen();
+    anmerk = await quelle.anmerkungen();
+    baueExtra();
+    if ($('tonart-filter').dataset.vorher) $('tonart-filter').value = $('tonart-filter').dataset.vorher;
     filtern();
-    if (offen) { zeichneReiter(offen.song, offen.nr); aktualisiereHerz(); }
+    if (offen) { zeichneReiter(offen.song, offen.nr); aktualisiereHerz(); zeigeNotizZeile(); }
+    autoOffline();
     navigator.storage?.persist?.();
   } catch (fehler) {
     console.error(fehler);

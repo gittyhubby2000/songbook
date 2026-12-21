@@ -3,6 +3,7 @@
 import { leseChordPro, transponiere, tonart, akkordeIn, istDeutsch, istAkkord } from './akkorde.js';
 import { tabElement } from './tabulatur.js';
 import { lesePlan } from './noten.js';
+import { ebene } from './anmerkung.js';
 
 const WORKER = 'lib/pdf.worker.min.js';
 const MAX_PIXEL = 12e6;              // iPad: sehr große Zeichenflächen bleiben sonst leer
@@ -24,12 +25,13 @@ const innen = blatt => {
 
 // Breite eines Blatts mit Seitenverhältnis v = Höhe/Breite
 function blattBreite(blatt, v, zustand) {
-  const { breite, hoehe } = innen(blatt);
+  let { breite, hoehe } = innen(blatt);
+  if (zustand.zwei) breite = Math.floor((breite - 12) / 2);          // zwei Seiten nebeneinander
   const grund = zustand.ganz && v ? Math.min(breite, hoehe / v) : Math.min(breite, 1100);
   return Math.max(120, Math.floor(grund * zustand.zoom));
 }
 
-async function pdf(blatt, bytes, zustand, lebt) {
+async function pdf(blatt, bytes, zustand, lebt, anm) {
   const lib = globalThis.pdfjsLib;
   lib.GlobalWorkerOptions.workerSrc = WORKER;
   // isEvalSupported: false schließt CVE-2024-4367 (Skript über präparierte Schrift)
@@ -43,7 +45,9 @@ async function pdf(blatt, bytes, zustand, lebt) {
     const vp = seite.getViewport({ scale: 1 });
     const rahmen = el('div', 'seite');
     rahmen.dataset.seite = n;
-    seiten.push({ seite, rahmen, w: vp.width, v: vp.height / vp.width, gemalt: 0, auftrag: null, sichtbar: false });
+    const s = { seite, rahmen, w: vp.width, v: vp.height / vp.width, gemalt: 0, auftrag: null, sichtbar: false, ebene: null };
+    if (anm) s.ebene = ebene({ striche: anm.striche(n), werkzeug: anm.werkzeug, geaendert: l => anm.geaendert(n, l), rueckgaengigMerker: anm.merke });
+    seiten.push(s);
   }
   if (!lebt()) { aufgabe.destroy(); return null; }
 
@@ -61,7 +65,8 @@ async function pdf(blatt, bytes, zustand, lebt) {
     s.auftrag = s.seite.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: vp });
     try {
       await s.auftrag.promise;
-      s.rahmen.replaceChildren(c);
+      s.rahmen.replaceChildren(...(s.ebene ? [c, s.ebene.canvas] : [c]));
+      s.ebene?.passe();
       s.rahmen.dataset.fertig = '1';
     } catch (e) {
       if (e.name !== 'RenderingCancelledException') throw e;
@@ -101,6 +106,10 @@ async function pdf(blatt, bytes, zustand, lebt) {
   return {
     neu: anordnen,
     ende() { waechter.disconnect(); seiten.forEach(leere); aufgabe.destroy(); },
+    zeichnen: {
+      an: ein => blatt.classList.toggle('zeichnen', ein),
+      leerenSeite: nr => seiten[nr - 1]?.ebene?.leeren(),
+    },
   };
 }
 
@@ -309,7 +318,10 @@ export async function zeige(blatt, material, quelle, lebt, spiel = {}) {
   const bytes = await quelle.datei(material.datei, material.driveId);
   if (!lebt()) return null;
   let a;
-  if (material.art === 'pdf') a = await pdf(blatt, bytes, zustand, lebt);
+  zustand.zwei = !!spiel.zwei && material.art === 'pdf';
+  blatt.classList.toggle('zwei', zustand.zwei);
+  blatt.classList.remove('zeichnen');
+  if (material.art === 'pdf') a = await pdf(blatt, bytes, zustand, lebt, spiel.anmerkung);
   else if (material.art === 'bild') a = await bild(blatt, bytes, BILD_TYPEN[endung] || '', zustand, lebt);
   else if (material.art === 'musicxml') a = await musicxml(blatt, bytes, zustand, lebt, spiel);
   else if (material.art === 'akkorde-text') a = akkordtext(blatt, bytes, zustand, spiel);
@@ -358,6 +370,15 @@ export async function zeige(blatt, material, quelle, lebt, spiel = {}) {
       return zustand.ganz;
     },
     neu: () => a.neu(),
+    zeichnen: a.zeichnen || null,
+    // zwei Seiten nebeneinander (nur PDF); liefert den neuen Zustand
+    zweiSeiten(ein) {
+      if (material.art !== 'pdf') return false;
+      zustand.zwei = ein;
+      blatt.classList.toggle('zwei', ein);
+      a.neu();
+      return ein;
+    },
     ende: () => a.ende(),
   };
 }

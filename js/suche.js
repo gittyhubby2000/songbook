@@ -10,25 +10,41 @@ export function instrumentTeile(instrument) {
   return (instrument || '').replace(/\([^)]*\)/g, ' ').split(/[/&,]|\bund\b/).map(t => t.trim()).filter(Boolean);
 }
 
+// Tonart vereinheitlichen: "a-Moll", "A minor", "Am" -> "Am"; "C-Dur", "C major", "C" -> "C"; "F♯" -> "F#"
+export function normTonart(text) {
+  const t = String(text || '').trim().replace(/♯/g, '#').replace(/♭/g, 'b');
+  const m = t.match(/^([A-Ha-h])([#b]?)[-\s]*(moll|minor|min|m|dur|major|maj)?(?![A-Za-z])/i);
+  if (!m) return '';
+  const grund = m[1].toUpperCase() === 'H' ? 'B' : m[1].toUpperCase();
+  return grund + (m[2] || '') + (/^(moll|minor|min|m)$/i.test(m[3] || '') ? 'm' : '');
+}
+export const tempoBereich = bpm => !bpm ? '' : bpm < 90 ? 'langsam' : bpm < 120 ? 'mittel' : 'schnell';
+
 export const OHNE_INTERPRET = '\u0000ohne';
 
 export function baueIndex(katalog) {
-  const interpreten = new Map(), teile = new Map(), fassungen = new Map();
+  const interpreten = new Map(), teile = new Map(), fassungen = new Map(), tonarten = new Map();
   const zaehle = (map, k) => map.set(k, (map.get(k) || 0) + 1);
   const eintraege = katalog.songs.map(song => {
     const t = norm(song.titel);
     const e = {
       song, t,
       alles: ' ' + [t, norm(song.interpret), norm(song.komponist)].join(' '),
-      teile: new Set(), fassungen: new Set(),
+      teile: new Set(), fassungen: new Set(), tonarten: new Set(),
+      bpm: Number(song.bpm) || 0,
     };
+    const tn = normTonart(song.tonart);
+    if (tn) e.tonarten.add(tn);
     for (const m of song.materialien) {
       e.fassungen.add(m.instrument);
+      const mt = normTonart(m.tonart);
+      if (mt) e.tonarten.add(mt);
       for (const teil of instrumentTeile(m.instrument)) e.teile.add(teil);
     }
     zaehle(interpreten, song.interpret || OHNE_INTERPRET);
     for (const x of e.teile) zaehle(teile, x);
     for (const x of e.fassungen) zaehle(fassungen, x);
+    for (const x of e.tonarten) zaehle(tonarten, x);
     return e;
   });
   const nachZahl = map => [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de'));
@@ -41,6 +57,8 @@ export function baueIndex(katalog) {
     ohneInterpret: interpreten.get(OHNE_INTERPRET) || 0,
     teile: nachZahl(teile),
     fassungen: nachZahl(fassungen),
+    tonarten: [...tonarten].sort((a, b) => a[0].localeCompare(b[0])),
+    extra: new Map(),               // songId -> { tonart, bpm } aus eigenen Notizen (ergänzt die App nach dem Laden)
   };
 }
 
@@ -52,7 +70,7 @@ export function passtInstrument(material, instrument) {
   return art === 'fassung' ? material.instrument === wert : instrumentTeile(material.instrument).includes(wert);
 }
 
-export function filtere(index, { text = '', interpret = '', instrument = '' } = {}) {
+export function filtere(index, { text = '', interpret = '', instrument = '', tonart = '', tempo = '' } = {}) {
   const q = norm(text);
   const woerter = q ? q.split(' ') : [];
   const i = instrument.indexOf(':');
@@ -61,6 +79,13 @@ export function filtere(index, { text = '', interpret = '', instrument = '' } = 
   for (const e of index.eintraege) {
     if (interpret && (interpret === OHNE_INTERPRET ? e.song.interpret : e.song.interpret !== interpret)) continue;
     if (instrument && !(art === 'fassung' ? e.fassungen : e.teile).has(wert)) continue;
+    if (tonart || tempo) {
+      const x = index.extra?.get(e.song.id);
+      const tn = new Set(e.tonarten);
+      if (x?.tonart) tn.add(normTonart(x.tonart));
+      if (tonart && !tn.has(tonart)) continue;
+      if (tempo && tempoBereich(Number(x?.bpm) || e.bpm) !== tempo) continue;
+    }
     if (!woerter.every(w => e.alles.includes(w))) continue;
     let rang = 0;
     if (q) rang = e.t === q ? 0 : e.t.startsWith(q) ? 1 : (' ' + e.t).includes(' ' + q) ? 2 : 3;

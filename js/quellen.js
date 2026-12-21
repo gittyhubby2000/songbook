@@ -13,6 +13,8 @@ const KATALOG = 'Katalog/katalog.json';
 const ZUSATZ = {
   medien: { datei: 'medien.json', kennung: 'medien', stand: 'songbook-medien', offen: 'songbook-medien-offen' },
   listen: { datei: 'listen.json', kennung: 'listen', stand: 'songbook-listen', offen: 'songbook-listen-offen' },
+  notizen: { datei: 'notizen.json', kennung: 'notizen', stand: 'songbook-notizen', offen: 'songbook-notizen-offen' },
+  anmerkungen: { datei: 'anmerkungen.json', kennung: 'anmerkungen', stand: 'songbook-anmerkungen', offen: 'songbook-anmerkungen-offen' },
   flaggen: { datei: 'flaggen.json', kennung: 'flaggen', stand: 'songbook-flaggen', offen: 'songbook-flaggen-offen' },
 };
 
@@ -51,6 +53,10 @@ export class LokalQuelle {
   speichereListe(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.listen, schluessel, wert); }
   flaggen() { return this.zusatzLesen(ZUSATZ.flaggen); }
   speichereFlaggen(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.flaggen, schluessel, wert); }
+  notizen() { return this.zusatzLesen(ZUSATZ.notizen); }
+  speichereNotiz(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.notizen, schluessel, wert); }
+  anmerkungen() { return this.zusatzLesen(ZUSATZ.anmerkungen); }
+  speichereAnmerkung(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.anmerkungen, schluessel, wert); }
 
   // Dateien aus Songs/, auch solche, die katalog_bauen.py noch nicht aufgenommen hat
   async eigene() {
@@ -194,6 +200,28 @@ export class DriveQuelle {
     return treffer ? treffer.arrayBuffer() : null;
   }
 
+  // ----- Offline-Speicher verwalten (nur die Noten-Dateien; der Katalog bleibt, damit die Liste offline geht) -----
+  async vergiss(pfade) {
+    const c = this.cache && await this.cache;
+    let n = 0;
+    for (const p of pfade) if (c && await c.delete(this.schluessel(p))) n++;
+    return n;
+  }
+
+  async vergissAlles() {
+    const c = this.cache && await this.cache;
+    if (!c) return 0;
+    const behalten = this.schluessel(KATALOG);
+    let n = 0;
+    for (const r of await c.keys()) if (r.url !== behalten && await c.delete(r)) n++;
+    return n;
+  }
+
+  async zwischengespeichert() {
+    const c = this.cache && await this.cache;
+    return c ? (await c.keys()).length - 1 : 0;
+  }
+
   async ausDrive(pfad, driveId) {
     const datei = driveId ? { id: driveId } : await this.finde(await this.wurzel(), pfad);
     if (!datei) throw new Error('In Google Drive nicht gefunden: ' + pfad);
@@ -311,6 +339,10 @@ export class DriveQuelle {
   speichereListe(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.listen, schluessel, wert); }
   flaggen() { return this.zusatzLesen(ZUSATZ.flaggen); }
   speichereFlaggen(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.flaggen, schluessel, wert); }
+  notizen() { return this.zusatzLesen(ZUSATZ.notizen); }
+  speichereNotiz(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.notizen, schluessel, wert); }
+  anmerkungen() { return this.zusatzLesen(ZUSATZ.anmerkungen); }
+  speichereAnmerkung(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.anmerkungen, schluessel, wert); }
 
   async hochladen(meta, inhalt, typ) {
     const grenze = 'songbook-' + Date.now().toString(36);

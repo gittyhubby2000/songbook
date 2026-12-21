@@ -50,11 +50,11 @@ input[type=search]{width:100%;min-height:42px;padding:8px 12px;border:1px solid 
 #song{display:flex;flex-direction:column;min-width:0;min-height:0}
 .leer{margin:auto;color:var(--muted)}
 #mappe{display:flex;flex-direction:column;flex:1;min-height:0}
-.songkopf{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)}
-.songtitel{flex:1;min-width:0}
+.songkopf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.songtitel{flex:1 1 200px;min-width:0}
 h2{font-size:19px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #von{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.werkzeug{display:flex;gap:6px}
+.werkzeug{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 #materialien{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}
 #materialien .knopf{flex:none;text-align:left;line-height:1.2;max-width:280px}
 #materialien .knopf small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -224,3 +224,56 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
 #flagge[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
 #materialien .knopf.geflaggt{border-color:var(--accent)}
 .herz-zeile{color:#d6336c}
+
+/* ---------- Favoriten, Notizen, Setlist ---------- */
+.notiz-zeile{display:block;max-width:100%;margin-top:2px;padding:0;border:0;background:none;color:var(--accent);font:inherit;font-size:13px;
+  text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+#notiz-knopf.hat{border-color:var(--accent);background:var(--accent-soft)}
+#vorher,#naechster{font-size:22px;line-height:1;min-width:46px}
+#notiz,#hilfen,#einstellungen{height:auto;max-height:86dvh}
+#notiz-text{min-height:110px;resize:vertical}
+.neu-inhalt input[type=number]{display:block;width:100%;margin-top:3px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-size:16px}
+.neu-inhalt h4{margin:16px 0 8px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.eingabe-zeile label{flex:1}
+
+/* Zwei Seiten nebeneinander */
+#blatt.zwei{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-content:start;justify-items:center}
+#blatt.zwei .seite{margin-bottom:12px}
+
+/* Anmerkungen mit Stift */
+.seite canvas.ueber{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#blatt.zeichnen .seite canvas.ueber{pointer-events:auto;touch-action:pan-y pinch-zoom;cursor:crosshair}
+#zeichnen[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+#zweiseiten[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+
+/* Metronom */
+.metro-anzeige{font-size:56px;text-align:center;line-height:1.2;color:var(--accent);transition:transform .08s}
+.metro-anzeige.schlag{transform:scale(1.25)}
+.metro-anzeige.betont{color:#d6336c}
+#metro-bpm{font-size:28px;min-width:2.4em;text-align:center;font-variant-numeric:tabular-nums}
+#metro-regler{flex:1;min-width:120px;accent-color:var(--accent)}
+#stimmton{flex-wrap:wrap}
+#stimmton .knopf[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+#liste-aktionen .knopf{flex:1}
+
+/* ---------- Dunkelmodus ---------- */
+:root[data-thema="dunkel"]{
+  --bg:#15130f; --panel:#1e1c17; --ink:#ece8df; --muted:#a8a295; --line:#38352d;
+  --accent:#e8975f; --accent-soft:#3b2c1f; color-scheme:dark;
+}
+:root[data-thema="dunkel"] input,:root[data-thema="dunkel"] select,:root[data-thema="dunkel"] textarea,
+:root[data-thema="dunkel"] .neu-inhalt input[type=number],:root[data-thema="dunkel"] .dienst input{background:#26241f;color:var(--ink)}
+:root[data-thema="dunkel"] .knopf{background:#26241f;color:var(--ink)}
+:root[data-thema="dunkel"] .knopf.haupt,:root[data-thema="dunkel"] #liste-wahl.aktiv,:root[data-thema="dunkel"] #zeichnen[aria-pressed="true"]{background:var(--accent);color:#1b1208}
+:root[data-thema="dunkel"] .knopf.aktiv,:root[data-thema="dunkel"] .knopf.geflaggt{background:var(--accent-soft)}
+:root[data-thema="dunkel"] .lied,:root[data-thema="dunkel"] .text,:root[data-thema="dunkel"] .chart{background:#1e1c17;color:var(--ink);box-shadow:none}
+:root[data-thema="dunkel"] .chart-info,:root[data-thema="dunkel"] .chart-form,:root[data-thema="dunkel"] .chart-hinweis,:root[data-thema="dunkel"] .chart-quelle{color:var(--muted)}
+:root[data-thema="dunkel"] .chart-takt{border-color:#4a463c}
+:root[data-thema="dunkel"] svg.tab{color:var(--ink)}
+:root[data-thema="dunkel"] svg.tab .frei{fill:#1e1c17}
+:root[data-thema="dunkel"] svg.tab .takt{stroke:var(--ink)}
+:root[data-thema="dunkel"] dialog{background:var(--panel);color:var(--ink)}
+:root[data-thema="dunkel"][data-noten="dunkel"] .seite canvas:not(.ueber),
+:root[data-thema="dunkel"][data-noten="dunkel"] .bild,
+:root[data-thema="dunkel"][data-noten="dunkel"] .noten{filter:invert(1) hue-rotate(180deg)}
+:root[data-thema="dunkel"][data-noten="dunkel"] .seite,:root[data-thema="dunkel"][data-noten="dunkel"] .bild{background:#000}

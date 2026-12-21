@@ -11,7 +11,9 @@ const el = (name, klasse, text) => {
 
 const FAVORITEN = 'favoriten';
 
-export function listenAnsicht({ quelle, nachId, aktuellerSong, aktiveListe, setzeAktive, aktualisiere, oeffne }) {
+export const ZULETZT = '#zuletzt';
+
+export function listenAnsicht({ quelle, nachId, aktuellerSong, aktiveListe, setzeAktive, aktualisiere, oeffne, zuletztIds = () => [] }) {
   let daten = {};
 
   function meldung(id, text, fehler = false) {
@@ -39,9 +41,9 @@ export function listenAnsicht({ quelle, nachId, aktuellerSong, aktiveListe, setz
 
   function fuelleAuswahl() {
     const sel = $('liste-wahl'), zuletzt = aktiveListe();
-    sel.replaceChildren(new Option('Alle Songs', ''));
+    sel.replaceChildren(new Option('Alle Songs', ''), new Option('🕘 Zuletzt geöffnet', ZULETZT));
     for (const l of aktive(daten)) sel.append(new Option(`${l.name} (${l.songs.length})`, l.id));
-    sel.value = daten[zuletzt] ? zuletzt : '';
+    sel.value = daten[zuletzt] || zuletzt === ZULETZT ? zuletzt : '';
     if (sel.value !== zuletzt) setzeAktive('');
     sel.classList.toggle('aktiv', !!sel.value);
   }
@@ -175,11 +177,14 @@ export function listenAnsicht({ quelle, nachId, aktuellerSong, aktiveListe, setz
     // Reihenfolge der Songs einer Liste (leer, wenn keine ausgewählt)
     songsDerListe() {
       const id = aktiveListe();
-      return daten[id]?.songs || [];
+      return id === ZULETZT ? zuletztIds() : daten[id]?.songs || [];
     },
     zeigeZuListe,
     fuelleAuswahl,
-    name: () => daten[aktiveListe()]?.name || '',
+    name: () => aktiveListe() === ZULETZT ? 'Zuletzt geöffnet' : daten[aktiveListe()]?.name || '',
+    // Songs eines Eintrags der Auswahl (auch „Favoriten“) für Offline-Laden und Export
+    songsVon: id => id === ZULETZT ? zuletztIds() : daten[id]?.songs || [],
+    favoriten: () => daten[FAVORITEN]?.songs || [],
     // Favoriten: eine feste Liste mit der Kennung „favoriten“
     istFavorit: songId => !!daten[FAVORITEN]?.songs?.includes(songId),
     schalteFavorit(songId) {
