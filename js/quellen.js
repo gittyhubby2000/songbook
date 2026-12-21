@@ -13,6 +13,7 @@ const KATALOG = 'Katalog/katalog.json';
 const ZUSATZ = {
   medien: { datei: 'medien.json', kennung: 'medien', stand: 'songbook-medien', offen: 'songbook-medien-offen' },
   listen: { datei: 'listen.json', kennung: 'listen', stand: 'songbook-listen', offen: 'songbook-listen-offen' },
+  flaggen: { datei: 'flaggen.json', kennung: 'flaggen', stand: 'songbook-flaggen', offen: 'songbook-flaggen-offen' },
 };
 
 export class LokalQuelle {
@@ -48,6 +49,8 @@ export class LokalQuelle {
   speichereMedien(schluessel, eintrag) { return this.zusatzSchreiben(ZUSATZ.medien, schluessel, eintrag); }
   listen() { return this.zusatzLesen(ZUSATZ.listen); }
   speichereListe(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.listen, schluessel, wert); }
+  flaggen() { return this.zusatzLesen(ZUSATZ.flaggen); }
+  speichereFlaggen(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.flaggen, schluessel, wert); }
 
   // Dateien aus Songs/, auch solche, die katalog_bauen.py noch nicht aufgenommen hat
   async eigene() {
@@ -306,6 +309,8 @@ export class DriveQuelle {
   speichereMedien(schluessel, eintrag) { return this.zusatzSchreiben(ZUSATZ.medien, schluessel, eintrag); }
   listen() { return this.zusatzLesen(ZUSATZ.listen); }
   speichereListe(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.listen, schluessel, wert); }
+  flaggen() { return this.zusatzLesen(ZUSATZ.flaggen); }
+  speichereFlaggen(schluessel, wert) { return this.zusatzSchreiben(ZUSATZ.flaggen, schluessel, wert); }
 
   async hochladen(meta, inhalt, typ) {
     const grenze = 'songbook-' + Date.now().toString(36);

@@ -9,6 +9,8 @@ const el = (name, klasse, text) => {
   return e;
 };
 
+const FAVORITEN = 'favoriten';
+
 export function listenAnsicht({ quelle, nachId, aktuellerSong, aktiveListe, setzeAktive, aktualisiere, oeffne }) {
   let daten = {};
 
@@ -178,6 +180,13 @@ export function listenAnsicht({ quelle, nachId, aktuellerSong, aktiveListe, setz
     zeigeZuListe,
     fuelleAuswahl,
     name: () => daten[aktiveListe()]?.name || '',
+    // Favoriten: eine feste Liste mit der Kennung „favoriten“
+    istFavorit: songId => !!daten[FAVORITEN]?.songs?.includes(songId),
+    schalteFavorit(songId) {
+      const eintrag = daten[FAVORITEN] || { name: '♥ Favoriten', songs: [] };
+      speichere(FAVORITEN, eintrag.songs.includes(songId) ? entfernen(eintrag, songId) : hinzufuegen(eintrag, songId));
+      return eintrag.songs.includes(songId) ? false : true;
+    },
     // Stelle des Songs in der ausgewählten Liste (1-basiert) oder 0
     stelleVon: songId => { const l = daten[aktiveListe()]; return l ? stelle(l, songId) : 0; },
   };

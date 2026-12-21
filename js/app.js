@@ -20,11 +20,16 @@ let interpret = '';
 let treffer = [];
 let offen = null;          // { song, nr }
 let anzeige = null;
+let flaggen = {};          // songId -> [Material-Schlüssel], die vorn stehen sollen
+const mkey = m => m.datei || m.id;
+const geflaggt = (song, m) => (flaggen[song.id] || []).includes(mkey(m));
+const reihenfolge = song => song.materialien.map((m, i) => i).sort((x, y) =>
+  Number(geflaggt(song, song.materialien[y])) - Number(geflaggt(song, song.materialien[x])) || x - y);
 let lauf = 0;              // zählt Ladevorgänge, veraltete werden verworfen
 
 // ---------- Liste ----------
 const songListe = new VirtuelleListe($('treffer'), 58, (song, b) => {
-  zeilenText(b, song.titel, [song.interpret || song.komponist, song.materialien.length > 1 ? `${song.materialien.length} Materialien` : '']
+  zeilenText(b, (listen.istFavorit(song.id) ? '♥ ' : '') + song.titel, [song.interpret || song.komponist, song.materialien.length > 1 ? `${song.materialien.length} Materialien` : '']
     .filter(Boolean).join(' · ') || '—');
   if (offen && offen.song.id === song.id) b.classList.add('aktiv');
 });
@@ -110,7 +115,8 @@ function oeffne(id) {
   const song = index.nachId.get(id);
   if (!song) return;
   // Instrument-Filter aktiv -> gleich das passende Material zeigen
-  const nr = Math.max(0, song.materialien.findIndex(m => m.vorhanden && passtInstrument(m, instrument.value)));
+  const gewuenscht = m => m.vorhanden && passtInstrument(m, instrument.value);
+  const nr = Math.max(0, reihenfolge(song).find(i => gewuenscht(song.materialien[i])) ?? 0);
   const ziel = adresse(id, nr);
   if (location.hash === ziel) return ausAdresse();
   const ausSong = location.hash.startsWith('#/song/');
@@ -142,6 +148,36 @@ function schliesse() {
   wachHalten(false);
 }
 
+function zeichneReiter(song, nr) {
+  $('materialien').replaceChildren(...reihenfolge(song).map(i => {
+    const m = song.materialien[i];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'knopf' + (i === nr ? ' aktiv' : '') + (geflaggt(song, m) ? ' geflaggt' : '');
+    b.setAttribute('aria-pressed', i === nr);
+    const { kopf, zusatz } = materialName(m);
+    const klein = document.createElement('small');
+    klein.textContent = zusatz;
+    b.append((geflaggt(song, m) ? '⚑ ' : '') + kopf, klein);
+    b.addEventListener('click', () => {
+      history.replaceState(history.state, '', adresse(song.id, i));
+      zeigeSong(song, i);
+    });
+    return b;
+  }));
+  $('materialien').querySelector('.aktiv')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const m = song.materialien[nr];
+  $('flagge').setAttribute('aria-pressed', geflaggt(song, m));
+  $('flagge').textContent = geflaggt(song, m) ? '⚑ Gemerkt' : '⚐ Merken';
+}
+
+function aktualisiereHerz() {
+  const fav = !!offen && listen.istFavorit(offen.song.id);
+  $('herz').setAttribute('aria-pressed', fav);
+  $('herz').textContent = fav ? '♥' : '♡';
+  $('herz').setAttribute('aria-label', fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten');
+}
+
 async function zeigeSong(song, nr) {
   offen = { song, nr };
   const meinLauf = ++lauf;
@@ -161,22 +197,8 @@ async function zeigeSong(song, nr) {
   vonBasis = $('von').textContent;
   zeigeListenPlatz();
   document.title = `${song.titel} – Songbook`;
-  $('materialien').replaceChildren(...song.materialien.map((m, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'knopf' + (i === nr ? ' aktiv' : '');
-    b.setAttribute('aria-pressed', i === nr);
-    const { kopf, zusatz } = materialName(m);
-    const klein = document.createElement('small');
-    klein.textContent = zusatz;
-    b.append(kopf, klein);
-    b.addEventListener('click', () => {
-      history.replaceState(history.state, '', adresse(song.id, i));
-      zeigeSong(song, i);
-    });
-    return b;
-  }));
-  $('materialien').querySelector('.aktiv')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  zeichneReiter(song, nr);
+  aktualisiereHerz();
   songListe.male(true);
 
   const material = song.materialien[nr];
@@ -359,8 +381,22 @@ const listen = listenAnsicht({
   aktuellerSong: () => offen?.song,
   aktiveListe: () => listeId,
   setzeAktive(id) { listeId = id; $('liste-wahl').value = id; filtern(); },
-  aktualisiere: () => { filtern(false); if (offen) zeigeListenPlatz(); },
+  aktualisiere: () => { filtern(false); if (offen) { zeigeListenPlatz(); aktualisiereHerz(); } },
   oeffne: id => oeffne(id),
+});
+$('herz').addEventListener('click', () => {
+  if (!offen) return;
+  listen.schalteFavorit(offen.song.id);
+  aktualisiereHerz();
+});
+$('flagge').addEventListener('click', () => {
+  if (!offen) return;
+  const { song, nr } = offen, schluessel = mkey(song.materialien[nr]);
+  const jetzt = flaggen[song.id] || [];
+  const neu = jetzt.includes(schluessel) ? jetzt.filter(k => k !== schluessel) : [...jetzt, schluessel];
+  flaggen = { ...flaggen, [song.id]: neu };
+  zeichneReiter(song, nr);
+  quelle.speichereFlaggen(song.id, neu).catch(f => { console.error(f); status('Merken nicht gespeichert: ' + f.message, { fehler: true }); });
 });
 $('dazu').addEventListener('click', () => offen && neu.neu(offen.song));
 $('bearbeiten').addEventListener('click', () => offen && neu.bearbeite(offen.song, aktuell()));
@@ -529,7 +565,9 @@ async function start() {
     neu.wiederaufnehmen();
     await medien.lade();
     await listen.lade();
+    flaggen = await quelle.flaggen();
     filtern();
+    if (offen) { zeichneReiter(offen.song, offen.nr); aktualisiereHerz(); }
     navigator.storage?.persist?.();
   } catch (fehler) {
     console.error(fehler);

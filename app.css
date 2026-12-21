@@ -218,3 +218,9 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
 /* Link-Datei (.url) */
 .link-ansicht { padding: 16px 12px; }
 .link-adresse { color: #777; font-size: .85em; margin-top: 8px; word-break: break-all; }
+
+#herz{font-size:20px;line-height:1}
+#herz[aria-pressed="true"]{color:#d6336c;background:var(--accent-soft);border-color:#d6336c}
+#flagge[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+#materialien .knopf.geflaggt{border-color:var(--accent)}
+.herz-zeile{color:#d6336c}
