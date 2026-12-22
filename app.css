@@ -277,3 +277,15 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
 :root[data-thema="dunkel"][data-noten="dunkel"] .bild,
 :root[data-thema="dunkel"][data-noten="dunkel"] .noten{filter:invert(1) hue-rotate(180deg)}
 :root[data-thema="dunkel"][data-noten="dunkel"] .seite,:root[data-thema="dunkel"][data-noten="dunkel"] .bild{background:#000}
+
+/* Notiz und Metronom: schweben über der Seite (nicht modal) und lassen sich an der Kopfzeile verschieben */
+#notiz,#hilfen{position:fixed;z-index:40;margin:0;right:16px;left:auto;top:84px;box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:94vw}
+#notiz{width:min(380px,94vw)}
+#hilfen{width:min(420px,94vw);max-height:88dvh}
+.dialogkopf.griff{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.dialogkopf.griff h3::before{content:"⠿ ";color:var(--muted)}
+.ton-tasten{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:8px}
+.ton-tasten .knopf,#ton-oktaven .knopf{padding:6px 4px;min-width:0}
+#ton-oktaven{flex-wrap:wrap;gap:6px}
+#ton-oktaven .knopf{flex:1}
+.ton-tasten .knopf[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}

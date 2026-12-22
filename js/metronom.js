@@ -84,3 +84,9 @@ export class Metronom {
     this.dauerton = null;
   }
 }
+
+// Alle Töne: vier Oktaven C2 bis H5 (MIDI 36–83); deutsche Namen (B = Bb, H = B)
+export const NOTENNAMEN = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];
+export const OKTAVEN = [2, 3, 4, 5];
+export const midiVon = (nr, oktave) => 12 * (oktave + 1) + nr;
+export const tonName = midi => NOTENNAMEN[midi % 12] + (Math.floor(midi / 12) - 1);

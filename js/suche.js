@@ -10,13 +10,18 @@ export function instrumentTeile(instrument) {
   return (instrument || '').replace(/\([^)]*\)/g, ' ').split(/[/&,]|\bund\b/).map(t => t.trim()).filter(Boolean);
 }
 
-// Tonart vereinheitlichen: "a-Moll", "A minor", "Am" -> "Am"; "C-Dur", "C major", "C" -> "C"; "F♯" -> "F#"
+// Die 24 Vorgaben für die Tonart: 12 Dur und 12 Moll (gängige Schreibweisen)
+export const TONARTEN_DUR = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+export const TONARTEN_MOLL = ['Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm'];
+const GRUNDTON = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 };
+
+// Beliebige Schreibweise -> eine der 24 Vorgaben: "a-Moll", "A minor", "Am" -> "Am"; "C#", "Db" -> "Db"; "H" -> "B"; sonst ''
 export function normTonart(text) {
   const t = String(text || '').trim().replace(/♯/g, '#').replace(/♭/g, 'b');
   const m = t.match(/^([A-Ha-h])([#b]?)[-\s]*(moll|minor|min|m|dur|major|maj)?(?![A-Za-z])/i);
   if (!m) return '';
-  const grund = m[1].toUpperCase() === 'H' ? 'B' : m[1].toUpperCase();
-  return grund + (m[2] || '') + (/^(moll|minor|min|m)$/i.test(m[3] || '') ? 'm' : '');
+  const pc = (GRUNDTON[m[1].toUpperCase()] + { '#': 1, b: -1, '': 0 }[m[2]] + 12) % 12;
+  return (/^(moll|minor|min|m)$/i.test(m[3] || '') ? TONARTEN_MOLL : TONARTEN_DUR)[pc];
 }
 export const tempoBereich = bpm => !bpm ? '' : bpm < 90 ? 'langsam' : bpm < 120 ? 'mittel' : 'schnell';
 

@@ -1,4 +1,4 @@
-import { baueIndex, filtere, norm, passtInstrument, normTonart, OHNE_INTERPRET } from './suche.js';
+import { baueIndex, filtere, norm, passtInstrument, normTonart, TONARTEN_DUR, TONARTEN_MOLL, OHNE_INTERPRET } from './suche.js';
 import { LokalQuelle, DriveQuelle, AnmeldungNoetig } from './quellen.js';
 import { VirtuelleListe, zeilenText } from './vliste.js';
 import { zeige, liedElement } from './anzeige.js';
@@ -11,7 +11,8 @@ import { exportDialog, exportierbar } from './export.js';
 import { tonartName } from './akkorde.js';
 import { listenAnsicht, ZULETZT } from './listenansicht.js';
 import * as einst_ from './einstellungen.js';
-import { Metronom, tippTempo, STIMMTOENE } from './metronom.js';
+import { Metronom, tippTempo, STIMMTOENE, NOTENNAMEN, OKTAVEN, midiVon, tonName, tonHz } from './metronom.js';
+import { verschiebbar } from './verschieben.js';
 import { striche, mitStrichen, FARBEN } from './anmerkung.js';
 import { offlineMaterialien, ladeOffline } from './offline.js';
 
@@ -453,15 +454,32 @@ function gehe(schritt) {
 $('vorher').addEventListener('click', () => gehe(-1));
 $('naechster').addEventListener('click', () => gehe(1));
 document.addEventListener('keydown', e => {
-  if (!e.altKey || e.metaKey || e.ctrlKey || document.querySelector('dialog[open]') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  if (!e.altKey || e.metaKey || e.ctrlKey || document.querySelector('dialog:modal') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   e.preventDefault();
   gehe(e.key === 'ArrowRight' ? 1 : -1);
 });
 
 // ---------- Notizen (mit Tonart und Tempo) ----------
+// auto: woher eine automatisch eingetragene Angabe stammt (ändert der Nutzer sie, fällt der Vermerk weg)
+const AUTO_TEXT = { akkorde: 'aus den Akkorden im Notenblatt geschätzt', titel: 'aus dem Titel', wissen: 'von der Original-Aufnahme (ca.)', noten: 'aus der erkannten Partitur',
+  wort: 'grob aus der Tempo-Bezeichnung im Notenblatt geschätzt', tempoangabe: 'aus der Tempoangabe im Notenblatt' };
+const SICHER = new Set(['titel', 'tempoangabe']);
+const ca = (n, feld) => n?.auto?.[feld] && !SICHER.has(n.auto[feld]) ? '≈ ' : '';
+(() => {
+  const sel = $('notiz-tonart');
+  sel.append(new Option('– keine –', ''));
+  const gruppe = (name, liste, endung) => {
+    const g = document.createElement('optgroup');
+    g.label = name;
+    for (const t of liste) g.append(new Option(`${t} (${endung})`, t));
+    sel.append(g);
+  };
+  gruppe('Dur', TONARTEN_DUR, 'Dur');
+  gruppe('Moll', TONARTEN_MOLL, 'Moll');
+})();
 function zeigeNotizZeile() {
   const n = offen && notizen[offen.song.id];
-  const teile = n ? [n.text, n.tonart && `Tonart ${n.tonart}`, n.bpm && `${n.bpm} BPM`].filter(Boolean) : [];
+  const teile = n ? [n.text, n.tonart && `Tonart ${ca(n, 'tonart')}${n.tonart}`, n.bpm && `${ca(n, 'bpm')}${n.bpm} BPM`].filter(Boolean) : [];
   $('notiz-zeile').hidden = !teile.length;
   $('notiz-zeile').textContent = '✎ ' + teile.join(' · ');
   $('notiz-knopf').classList.toggle('hat', !!teile.length);
@@ -471,17 +489,27 @@ function notizOeffnen() {
   const n = notizen[offen.song.id] || {};
   $('notiz-song').textContent = offen.song.titel;
   $('notiz-text').value = n.text || '';
-  $('notiz-tonart').value = n.tonart || '';
+  $('notiz-tonart').value = normTonart(n.tonart);
   $('notiz-bpm').value = n.bpm || '';
-  $('notiz').showModal();
+  const hinweise = ['tonart', 'bpm'].filter(f => n[f] && n.auto?.[f]).map(f => `${f === 'tonart' ? 'Tonart' : 'Tempo'} ${AUTO_TEXT[n.auto[f]] || 'automatisch'}`);
+  $('notiz-auto').hidden = !hinweise.length;
+  $('notiz-auto').textContent = hinweise.length ? hinweise.join('; ') + '. Bitte prüfen und bei Bedarf ändern.' : '';
+  $('notiz').show();
+  holeNotizZurueck();
 }
 $('notiz-knopf').addEventListener('click', notizOeffnen);
 $('notiz-zeile').addEventListener('click', notizOeffnen);
 $('notiz-abbrechen').addEventListener('click', () => $('notiz').close());
 $('notiz-speichern').addEventListener('click', () => {
-  const song = offen.song;
+  const song = offen.song, alt = notizen[song.id] || {};
   const bpm = Math.round($('notiz-bpm').valueAsNumber) || 0;
-  const eintrag = { text: $('notiz-text').value.trim(), tonart: $('notiz-tonart').value.trim().slice(0, 12), bpm: bpm >= 30 && bpm <= 300 ? bpm : 0 };
+  const eintrag = { text: $('notiz-text').value.trim(), tonart: $('notiz-tonart').value, bpm: bpm >= 30 && bpm <= 300 ? bpm : 0 };
+  const auto = { ...(alt.auto || {}) };                          // unveränderte Vorgaben bleiben als „geschätzt“ markiert
+  if (eintrag.tonart !== normTonart(alt.tonart)) delete auto.tonart;
+  if (eintrag.bpm !== (alt.bpm || 0)) delete auto.bpm;
+  if (!eintrag.tonart) delete auto.tonart;
+  if (!eintrag.bpm) delete auto.bpm;
+  if (Object.keys(auto).length) eintrag.auto = auto;
   const leer = !eintrag.text && !eintrag.tonart && !eintrag.bpm;
   notizen = { ...notizen, [song.id]: leer ? null : eintrag };
   baueExtra();
@@ -497,7 +525,7 @@ function baueExtra() {
   const alle = new Map(index.tonarten);
   for (const n of index.extra.values()) { const t = normTonart(n.tonart); if (t && !alle.has(t)) alle.set(t, 0); }
   const sel = $('tonart-filter'), jetzt = sel.value;
-  sel.replaceChildren(new Option('Alle Tonarten', ''), ...[...alle.keys()].sort((a, b) => a.localeCompare(b)).map(t => new Option(t, t)));
+  sel.replaceChildren(new Option('Alle Tonarten', ''), ...[...TONARTEN_DUR, ...TONARTEN_MOLL].filter(t => alle.has(t)).map(t => new Option(t.endsWith('m') ? `${t} (Moll)` : `${t} (Dur)`, t)));
   sel.value = alle.has(jetzt) ? jetzt : '';
 }
 
@@ -562,7 +590,8 @@ metro.beiSchlag = nr => {
 $('hilfen-knopf').addEventListener('click', () => {
   const n = offen && notizen[offen.song.id];
   if (!metro.laeuft) metroBpm((n && n.bpm) || offen?.song.bpm || Number(localStorage.getItem('songbook-metronom')) || metro.bpm);
-  $('hilfen').showModal();
+  $('hilfen').show();
+  holeHilfenZurueck();
 });
 $('metro-minus').addEventListener('click', () => metroBpm(metro.bpm - 1));
 $('metro-plus').addEventListener('click', () => metroBpm(metro.bpm + 1));
@@ -577,21 +606,44 @@ $('metro-start').addEventListener('click', () => {
   if (metro.laeuft) { metro.stopp(); $('metro-start').textContent = '▶ Start'; }
   else { metro.start(); $('metro-start').textContent = '■ Stopp'; localStorage.setItem('songbook-metronom', metro.bpm); }
 });
-const tonKnoepfe = STIMMTOENE.map(([name, midi]) => {
+const holeNotizZurueck = verschiebbar($('notiz'));
+const holeHilfenZurueck = verschiebbar($('hilfen'));
+const tonKnoepfe = [];
+let tonOktave = 4;
+function spieleTon(midi, knopf) {
+  const an = knopf.getAttribute('aria-pressed') !== 'true';
+  tonKnoepfe.forEach(k => k.setAttribute('aria-pressed', 'false'));
+  knopf.setAttribute('aria-pressed', an);
+  metro.ton(an ? midi : null);
+  $('ton-info').textContent = an ? `${tonName(midi)} · ${tonHz(midi).toLocaleString('de')} Hz` : 'Ton aus.';
+}
+function tonKnopf(text, midi, ziel) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'knopf';
-  b.textContent = name;
+  b.textContent = text;
   b.setAttribute('aria-pressed', 'false');
-  b.addEventListener('click', () => {
-    const an = b.getAttribute('aria-pressed') !== 'true';
-    tonKnoepfe.forEach(k => k.setAttribute('aria-pressed', 'false'));
-    b.setAttribute('aria-pressed', an);
-    metro.ton(an ? midi : null);
-  });
-  $('stimmton').append(b);
+  b.addEventListener('click', () => spieleTon(midi, b));
+  tonKnoepfe.push(b);
+  ziel.append(b);
+}
+for (const [name, midi] of STIMMTOENE) tonKnopf(name, midi, $('stimmton'));
+const oktavKnoepfe = OKTAVEN.map(o => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'knopf';
+  b.textContent = `Oktave ${o}`;
+  b.addEventListener('click', () => { tonOktave = o; zeichneTasten(); });
+  $('ton-oktaven').append(b);
   return b;
 });
+function zeichneTasten() {
+  oktavKnoepfe.forEach((b, i) => b.classList.toggle('aktiv', OKTAVEN[i] === tonOktave));
+  for (const k of $('ton-tasten').querySelectorAll('button')) tonKnoepfe.splice(tonKnoepfe.indexOf(k), 1);
+  $('ton-tasten').replaceChildren();
+  NOTENNAMEN.forEach((n, nr) => tonKnopf(n, midiVon(nr, tonOktave), $('ton-tasten')));
+}
+zeichneTasten();
 $('hilfen').addEventListener('close', () => {
   metro.stopp();
   metro.tonAus();
@@ -730,7 +782,7 @@ function blaettern(richtung) {
 }
 
 document.addEventListener('keydown', e => {
-  if (!index || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!index || document.querySelector('dialog:modal') || e.metaKey || e.ctrlKey || e.altKey) return;
   const imFeld = e.target.matches('input, select, textarea');
   if (e.target === suche) {
     if (e.key === 'Enter' && treffer.length) {

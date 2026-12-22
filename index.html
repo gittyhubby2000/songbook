@@ -227,9 +227,10 @@
     <p class="leise">Song: <strong id="notiz-song"></strong></p>
     <label>Notiz <textarea id="notiz-text" rows="5" placeholder="z. B. Intro 2×, Capo 3, eine Strophe weniger"></textarea></label>
     <div class="eingabe-zeile">
-      <label>Tonart <input id="notiz-tonart" type="text" placeholder="z. B. Am" autocomplete="off" autocapitalize="off" size="6"></label>
+      <label>Tonart <select id="notiz-tonart"></select></label>
       <label>Tempo (BPM) <input id="notiz-bpm" type="number" min="30" max="300" inputmode="numeric"></label>
     </div>
+    <p id="notiz-auto" class="leise" hidden></p>
     <p class="leise">Tonart und Tempo erscheinen in der Suche („Alle Tonarten“, „Jedes Tempo“).</p>
   </div>
 </dialog>
@@ -256,6 +257,10 @@
     </div>
     <h4>Stimmton</h4>
     <div id="stimmton" class="eingabe-zeile"></div>
+    <h4>Alle Töne</h4>
+    <div id="ton-oktaven" class="eingabe-zeile" role="group" aria-label="Oktave"></div>
+    <div id="ton-tasten" class="ton-tasten"></div>
+    <p id="ton-info" class="leise">Antippen spielt den Ton, noch einmal Antippen beendet ihn. Namen deutsch: B = Bb, H = B; a′ = A4 = 440 Hz.</p>
   </div>
 </dialog>
 
