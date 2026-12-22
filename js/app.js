@@ -12,7 +12,7 @@ import { tonartName } from './akkorde.js';
 import { listenAnsicht, ZULETZT } from './listenansicht.js';
 import * as einst_ from './einstellungen.js';
 import { Metronom, tippTempo, STIMMTOENE, NOTENNAMEN, OKTAVEN, midiVon, tonName, tonHz } from './metronom.js';
-import { verschiebbar } from './verschieben.js';
+import { verschiebbar, anheftbar } from './verschieben.js';
 import { striche, mitStrichen, FARBEN } from './anmerkung.js';
 import { offlineMaterialien, ladeOffline } from './offline.js';
 
@@ -608,6 +608,9 @@ $('metro-start').addEventListener('click', () => {
 });
 const holeNotizZurueck = verschiebbar($('notiz'));
 const holeHilfenZurueck = verschiebbar($('hilfen'));
+// Notiz und Metronom lassen sich an die Seitenleiste anheften (Auswahl bleibt auf diesem Gerät gespeichert)
+for (const id of ['notiz', 'hilfen'])
+  anheftbar($(id), $('dock'), { an: !!einst.angeheftet?.[id], merke: an => aendereEinst({ angeheftet: { ...einst.angeheftet, [id]: an } }) });
 const tonKnoepfe = [];
 let tonOktave = 4;
 function spieleTon(midi, knopf) {
@@ -651,6 +654,28 @@ $('hilfen').addEventListener('close', () => {
   tonKnoepfe.forEach(k => k.setAttribute('aria-pressed', 'false'));
 });
 $('hilfen-fertig').addEventListener('click', () => $('hilfen').close());
+
+// ---------- Vollbild ----------
+// Blendet Liste, Anhören-Leiste und Werkzeuge aus; wo der Browser es kann (Mac, iPad), geht er zusätzlich in den echten Vollbild.
+// iPhone-Safari kennt das nicht: dort bleibt es beim Ausblenden, und als App auf dem Home-Bildschirm entfällt auch die Adressleiste.
+const wurzel = document.documentElement;
+const echtVollbild = () => document.fullscreenElement || document.webkitFullscreenElement;
+function vollbild(an) {
+  wurzel.classList.toggle('vollbild', an);
+  wurzel.classList.remove('leisten-offen');
+  $('vollbild').setAttribute('aria-pressed', an);
+  $('vollbild').textContent = an ? '⤡ Beenden' : '⛶ Vollbild';
+  $('leisten').hidden = !an;
+  if (an) { try { (wurzel.requestFullscreen || wurzel.webkitRequestFullscreen)?.call(wurzel)?.catch?.(() => {}); } catch {} }
+  else if (echtVollbild()) { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch {} }
+}
+$('vollbild').addEventListener('click', () => vollbild(!wurzel.classList.contains('vollbild')));
+$('leisten').addEventListener('click', () => { const o = wurzel.classList.toggle('leisten-offen'); $('leisten').setAttribute('aria-pressed', o); });
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange'])
+  document.addEventListener(ev, () => { if (!echtVollbild() && wurzel.classList.contains('vollbild')) vollbild(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && wurzel.classList.contains('vollbild') && !document.querySelector('dialog[open]')) vollbild(false);
+});
 
 // ---------- Liste als PDF ----------
 $('liste-export').addEventListener('click', () => {

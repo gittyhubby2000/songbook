@@ -61,15 +61,17 @@
           <button id="notiz-zeile" type="button" class="notiz-zeile" hidden></button>
         </div>
         <div class="werkzeug">
-          <button id="vorher" type="button" class="knopf" aria-label="Vorheriger Song in der Liste" hidden>‹</button>
-          <button id="naechster" type="button" class="knopf" aria-label="Nächster Song in der Liste" hidden>›</button>
-          <button id="kleiner" type="button" class="knopf" aria-label="Verkleinern">−</button>
-          <button id="groesser" type="button" class="knopf" aria-label="Vergrößern">+</button>
-          <button id="einpassen" type="button" class="knopf">Ganze Seite</button>
+          <button id="vorher" type="button" class="knopf vb" aria-label="Vorheriger Song in der Liste" hidden>‹</button>
+          <button id="naechster" type="button" class="knopf vb" aria-label="Nächster Song in der Liste" hidden>›</button>
+          <button id="kleiner" type="button" class="knopf vb" aria-label="Verkleinern">−</button>
+          <button id="groesser" type="button" class="knopf vb" aria-label="Vergrößern">+</button>
+          <button id="einpassen" type="button" class="knopf vb">Ganze Seite</button>
           <button id="herz" type="button" class="knopf" aria-pressed="false" aria-label="Favorit">♡</button>
           <button id="notiz-knopf" type="button" class="knopf">✎ Notiz</button>
           <button id="dazu" type="button" class="knopf">+ Material</button>
           <button id="zu-liste" type="button" class="knopf">♪ Liste</button>
+          <button id="leisten" type="button" class="knopf vb" aria-pressed="false" hidden>⋯ Leisten</button>
+          <button id="vollbild" type="button" class="knopf vb" aria-pressed="false" aria-label="Vollbild">⛶ Vollbild</button>
           <button id="medien-knopf" type="button" class="knopf" aria-expanded="false" aria-controls="medien">♫ Anhören</button>
         </div>
       </header>
@@ -110,6 +112,7 @@
       </div>
       <div id="blatt" tabindex="-1"></div>
       </div>
+      <aside id="dock" aria-label="Angeheftete Fenster" hidden></aside>
       <aside id="medien" aria-label="Anhören" hidden>
         <div class="medienkopf">
           <strong>Anhören</strong>

@@ -5,7 +5,7 @@ export function verschiebbar(dialog) {
   kopf.classList.add('griff');
   let start = null;
   kopf.addEventListener('pointerdown', e => {
-    if (e.target.closest('button, input, select, textarea, a')) return;
+    if (e.target.closest('button, input, select, textarea, a') || dialog.classList.contains('angeheftet')) return;
     const r = dialog.getBoundingClientRect();
     start = { dx: e.clientX - r.left, dy: e.clientY - r.top };
     Object.assign(dialog.style, { left: r.left + 'px', top: r.top + 'px', right: 'auto', bottom: 'auto' });
@@ -30,4 +30,30 @@ export function verschiebbar(dialog) {
       for (const k of ['left', 'top', 'right', 'bottom']) dialog.style[k] = '';
     }
   };
+}
+
+// Dialog an eine Seitenleiste („Dock“) anheften: Der Dialog zieht in den Container um und schwebt nicht mehr über dem Notenblatt.
+// Liefert { setze(an), an() }; `merke(an)` wird nur bei Bedienung durch den Nutzer gerufen.
+export function anheftbar(dialog, dock, { an = false, merke = () => {} } = {}) {
+  const knopf = document.createElement('button');
+  knopf.type = 'button';
+  knopf.className = 'knopf pin';
+  knopf.textContent = '📌';
+  const kopf = dialog.querySelector('.dialogkopf');
+  kopf.querySelector('h3').after(knopf);
+  const setze = ein => {
+    dialog.classList.toggle('angeheftet', ein);
+    knopf.setAttribute('aria-pressed', ein);
+    knopf.setAttribute('aria-label', ein ? 'Von der Seitenleiste lösen' : 'An die Seitenleiste anheften');
+    knopf.title = knopf.getAttribute('aria-label');
+    for (const k of ['left', 'top', 'right', 'bottom']) dialog.style[k] = '';
+    (ein ? dock : document.body).append(dialog);
+  };
+  knopf.addEventListener('click', () => { const ein = !dialog.classList.contains('angeheftet'); setze(ein); merke(ein); });
+  // Dock nur zeigen, solange ein angehefteter Dialog offen ist
+  new MutationObserver(() => { dock.hidden = !dock.querySelector('dialog[open]'); })
+    .observe(dock, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+  dock.hidden = !dock.querySelector('dialog[open]');
+  setze(an);
+  return { setze, an: () => dialog.classList.contains('angeheftet') };
 }

@@ -2,7 +2,7 @@
 // Ohne DOM-Zugriff außer wendeAn(); alles andere per Node testbar.
 
 const SCHLUESSEL = 'songbook-einstellungen', ZULETZT = 'songbook-zuletzt', ABGLEICH = 'songbook-offline-abgleich';
-export const STANDARD = { thema: 'auto', notenDunkel: false, autoOffline: true, zwei: false };
+export const STANDARD = { thema: 'auto', notenDunkel: false, autoOffline: true, zwei: false, angeheftet: {} };
 
 export function lade(speicher = localStorage) {
   try { return { ...STANDARD, ...JSON.parse(speicher.getItem(SCHLUESSEL) || '{}') }; } catch { return { ...STANDARD }; }
